@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="img/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.1.3">
+<link rel="stylesheet" href="styles.css?v=0.2.0">
 </head>
 <body>
 
@@ -66,7 +66,7 @@
  <header class="barra">
   <div class="barra-top">
    <img src="img/logo-branco.png" alt="pipeBR" class="mini">
-   <span id="rede" class="rede">online</span>
+   <span class="rede" data-rede>online</span>
   </div>
   <div class="barra-tit">
    <div><b id="ola">Olá</b><span id="papel"></span></div>
@@ -80,7 +80,7 @@
    <span id="n-prod" class="cont"></span>
   </div>
   <input id="busca" type="search" placeholder="Buscar por nome ou município" aria-label="Buscar produtor">
-  <p id="aviso-fila" class="aviso" hidden></p>
+  <p id="aviso-fila" class="aviso" data-aviso-fila hidden></p>
   <ul id="lista" class="lista"></ul>
   <p id="vazio" class="vazio" hidden>Nenhum produtor ainda. Toque em <b>Novo produtor</b> na primeira visita.</p>
  </main>
@@ -89,7 +89,7 @@
 
 <!-- Cadastro rápido de produtor -->
 <dialog id="dlg-prod" aria-labelledby="dlg-tit">
- <form id="f-prod" novalidate>
+ <form id="f-prod" class="form-dlg" novalidate>
   <h2 id="dlg-tit">Novo produtor</h2>
   <label for="p-nome">Nome do produtor</label>
   <input id="p-nome" autocomplete="off" required>
@@ -108,10 +108,127 @@
    <button type="button" class="btn-s" id="prod-cancelar">Cancelar</button>
    <button type="submit" class="btn-g">Salvar</button>
   </div>
-  <p class="rodape-dlg">Perfil de tecnologia, potencial e propriedade entram nas próximas fases.</p>
  </form>
 </dialog>
 
-<script src="app.js?v=0.1.3"></script>
+<!-- Ficha do produtor -->
+<section id="tela-produtor" class="tela" hidden>
+ <header class="barra">
+  <div class="barra-top">
+   <button type="button" class="voltar" data-voltar>‹ Produtores</button>
+   <span class="rede" data-rede>online</span>
+  </div>
+  <div class="barra-tit">
+   <div><b id="pr-nome"></b><span id="pr-sub"></span></div>
+   <button type="button" class="sair" id="pr-editar">Editar</button>
+  </div>
+ </header>
+ <div class="faixa"></div>
+ <nav class="abas" role="tablist" aria-label="Partes da ficha">
+  <button type="button" role="tab" data-aba="dados">Dados</button>
+  <button type="button" role="tab" data-aba="propriedade">Propriedade</button>
+  <button type="button" role="tab" data-aba="perfil">Perfil</button>
+  <button type="button" role="tab" data-aba="obs">Obs.</button>
+ </nav>
+ <main class="corpo">
+  <p class="aviso" data-aviso-fila hidden></p>
+  <div data-painel="dados" role="tabpanel">
+   <dl class="cartao dados" id="pr-dados"></dl>
+   <div class="cab-lista"><h2>Fazendas</h2><span id="n-faz" class="cont"></span></div>
+   <ul id="lista-faz" class="lista"></ul>
+   <p id="vazio-faz" class="vazio pouco" hidden>Nenhuma fazenda cadastrada.</p>
+   <button type="button" class="btn-linha" id="btn-faz">+ Adicionar fazenda</button>
+  </div>
+  <div data-painel="propriedade" role="tabpanel" hidden>
+   <div class="cartao breve"><b>Shapefile da propriedade</b><p>O envio do .zip com os talhões chega na próxima etapa do app. As fazendas cadastradas em <b>Dados</b> já ficam prontas para receber os talhões.</p></div>
+  </div>
+  <div data-painel="perfil" role="tabpanel" hidden>
+   <div id="perfil-atual"></div>
+   <button type="button" class="btn-y escuro" id="btn-avaliar">Fazer a avaliação da 1ª visita</button>
+   <div id="perfil-hist"></div>
+  </div>
+  <div data-painel="obs" role="tabpanel" hidden>
+   <div class="cartao breve"><b>Observações</b><p>As observações com fotos e localização chegam junto com as calibrações. Por enquanto, use o campo de observação da avaliação do perfil.</p></div>
+  </div>
+ </main>
+</section>
+
+<!-- Avaliação da 1ª visita (perfil) -->
+<section id="tela-perfil" class="tela" hidden>
+ <header class="barra">
+  <div class="barra-top">
+   <button type="button" class="voltar" data-voltar>‹ Cancelar</button>
+   <span class="rede" data-rede>online</span>
+  </div>
+  <div class="barra-tit"><div><b>Avaliação do perfil</b><span id="pf-quem"></span></div></div>
+ </header>
+ <div class="faixa"></div>
+ <form id="f-perfil" class="corpo ficha" novalidate>
+  <fieldset>
+   <legend><span>1</span> Culturas e frota</legend>
+   <p class="dica">Culturas que o produtor planta</p>
+   <div class="chips" id="pf-culturas"></div>
+   <label for="pf-outras">Outras culturas</label>
+   <input id="pf-outras" autocomplete="off" placeholder="Separe por vírgula">
+   <p class="dica">Frota (quantidade)</p>
+   <div class="grade4" id="pf-frota"></div>
+  </fieldset>
+
+  <fieldset>
+   <legend><span>2</span> Tecnologia embarcada</legend>
+   <p class="dica">Piloto automático</p>
+   <div class="opcoes" id="pf-piloto"></div>
+   <div id="pf-piloto-det" hidden>
+    <div class="dupla2">
+     <div><label for="pf-marca">Marca do piloto</label><select id="pf-marca"></select></div>
+     <div><label for="pf-sinal">Sinal de correção</label><select id="pf-sinal"></select></div>
+    </div>
+   </div>
+   <p class="dica">O produtor tem…</p>
+   <div class="checks" id="pf-tec"></div>
+  </fieldset>
+
+  <fieldset>
+   <legend><span>3</span> Potencial da propriedade</legend>
+   <div id="pf-pot"></div>
+  </fieldset>
+
+  <fieldset>
+   <legend><span>4</span> Observação</legend>
+   <textarea id="pf-obs" rows="4" maxlength="2000" placeholder="O que chamou atenção nesta visita"></textarea>
+  </fieldset>
+
+  <div class="placar" aria-live="polite">
+   <div class="notas">
+    <div><small>Tecnologia</small><b id="pl-tec">0</b><span id="pl-tec-n"></span></div>
+    <div><small>Potencial</small><b id="pl-pot">–</b><span id="pl-pot-n"></span></div>
+   </div>
+   <p class="msg" id="msg-perfil" role="alert"></p>
+   <button type="submit" class="btn-g grande">Salvar avaliação</button>
+  </div>
+ </form>
+</section>
+
+<!-- Fazenda -->
+<dialog id="dlg-faz" aria-labelledby="faz-tit">
+ <form id="f-faz" class="form-dlg" novalidate>
+  <h2 id="faz-tit">Nova fazenda</h2>
+  <label for="fz-nome">Nome da fazenda</label>
+  <input id="fz-nome" autocomplete="off" required>
+  <label for="fz-mun">Município</label>
+  <input id="fz-mun" autocomplete="off">
+  <div class="dupla2">
+   <div><label for="fz-total">Área total (ha)</label><input id="fz-total" inputmode="decimal" autocomplete="off"></div>
+   <div><label for="fz-irr">Área irrigada (ha)</label><input id="fz-irr" inputmode="decimal" autocomplete="off"></div>
+  </div>
+  <p class="msg" id="msg-faz" role="alert"></p>
+  <div class="acoes">
+   <button type="button" class="btn-s" id="faz-cancelar">Cancelar</button>
+   <button type="submit" class="btn-g">Salvar</button>
+  </div>
+ </form>
+</dialog>
+
+<script src="app.js?v=0.2.0"></script>
 </body>
 </html>
