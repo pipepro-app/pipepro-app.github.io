@@ -65,7 +65,7 @@ function encerrar(motivo) {
 function entrou(r) {
   sess = { token: r.token, expira_em: r.expira_em, usuario: r.usuario };
   guardar('pp_sessao', sess);
-  ['login-senha', 'pa-codigo', 'pa-senha', 'pa-senha2'].forEach(id => { $(id).value = ''; });
+  ['login-senha', 'pa-senha', 'pa-senha2'].forEach(id => { $(id).value = ''; });
   abrirInicio();
 }
 
@@ -98,7 +98,7 @@ $('f-login').addEventListener('submit', e => {
     try {
       entrou(await chamar('login', { email, senha, aparelho: aparelho() }));
     } catch (x) {
-      if (x.codigo === 'primeiro_acesso') { $('pa-email').value = email; mostrar('tela-primeiro'); $('pa-codigo').focus(); return; }
+      if (x.codigo === 'primeiro_acesso') { $('pa-email').value = email; mostrar('tela-primeiro'); $('pa-senha').focus(); return; }
       throw x;
     }
   });
@@ -110,12 +110,12 @@ $('voltar-login').addEventListener('click', () => mostrar('tela-login'));
 $('f-primeiro').addEventListener('submit', e => {
   e.preventDefault();
   enviarForm(e.target, $('msg-primeiro'), async () => {
-    const email = $('pa-email').value.trim(), codigo = $('pa-codigo').value.trim();
+    const email = $('pa-email').value.trim();
     const senha = $('pa-senha').value, senha2 = $('pa-senha2').value;
-    if (!email || !/^\d{6}$/.test(codigo)) throw new Error('Informe o e-mail e o código de 6 dígitos.');
+    if (!email) throw new Error('Informe o e-mail.');
     if (senha.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
     if (senha !== senha2) throw new Error('As duas senhas não são iguais.');
-    entrou(await chamar('primeiroAcesso', { email, codigo, senha, aparelho: aparelho() }));
+    entrou(await chamar('primeiroAcesso', { email, senha, aparelho: aparelho() }));
   });
 });
 
