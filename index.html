@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#004d27">
+<title>Pipe Pro</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Configuração do endereço da API (só aparece se não houver um) -->
+<section id="tela-config" class="tela entrada" hidden>
+ <img class="logo" src="img/logo-branco.png" alt="pipeBR">
+ <h1>Configurar o Pipe Pro</h1>
+ <p class="ajuda">Cole o endereço do app da web do Google Apps Script (termina em <b>/exec</b>). Isso é feito uma vez por aparelho.</p>
+ <form id="f-config" novalidate>
+  <label for="cfg-url">Endereço da API</label>
+  <input id="cfg-url" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec" required>
+  <p class="msg" id="msg-config" role="alert"></p>
+  <button type="submit" class="btn-y">Testar e salvar</button>
+ </form>
+</section>
+
+<!-- Login -->
+<section id="tela-login" class="tela entrada" hidden>
+ <img class="logo" src="img/logo-branco.png" alt="pipeBR">
+ <h1>Entrar no Pipe Pro</h1>
+ <form id="f-login" novalidate>
+  <label for="login-email">E-mail</label>
+  <input id="login-email" type="email" inputmode="email" autocomplete="username" required>
+  <label for="login-senha">Senha</label>
+  <input id="login-senha" type="password" autocomplete="current-password" required>
+  <p class="msg" id="msg-login" role="alert"></p>
+  <button type="submit" class="btn-y">Entrar</button>
+ </form>
+ <button type="button" class="link" id="ir-primeiro">Primeiro acesso ou nova senha</button>
+ <p class="rodape">Depois de entrar, o app continua conectado neste celular mesmo sem sinal.</p>
+</section>
+
+<!-- Primeiro acesso -->
+<section id="tela-primeiro" class="tela entrada" hidden>
+ <img class="logo" src="img/logo-branco.png" alt="pipeBR">
+ <h1>Criar sua senha</h1>
+ <p class="ajuda">Use o código de 6 dígitos que o administrador gerou para você.</p>
+ <form id="f-primeiro" novalidate>
+  <label for="pa-email">E-mail</label>
+  <input id="pa-email" type="email" inputmode="email" autocomplete="username" required>
+  <label for="pa-codigo">Código de acesso</label>
+  <input id="pa-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+  <label for="pa-senha">Nova senha (mínimo 8 caracteres)</label>
+  <input id="pa-senha" type="password" autocomplete="new-password" minlength="8" required>
+  <label for="pa-senha2">Repita a senha</label>
+  <input id="pa-senha2" type="password" autocomplete="new-password" minlength="8" required>
+  <p class="msg" id="msg-primeiro" role="alert"></p>
+  <button type="submit" class="btn-y">Criar senha e entrar</button>
+ </form>
+ <button type="button" class="link" id="voltar-login">Voltar para o login</button>
+</section>
+
+<!-- Início: meus produtores -->
+<section id="tela-inicio" class="tela" hidden>
+ <header class="barra">
+  <div class="barra-top">
+   <img src="img/logo-branco.png" alt="pipeBR" class="mini">
+   <span id="rede" class="rede">online</span>
+  </div>
+  <div class="barra-tit">
+   <div><b id="ola">Olá</b><span id="papel"></span></div>
+   <button type="button" class="sair" id="btn-sair">Sair</button>
+  </div>
+ </header>
+ <div class="faixa"></div>
+ <main class="corpo">
+  <div class="cab-lista">
+   <h2 id="tit-lista">Meus produtores</h2>
+   <span id="n-prod" class="cont"></span>
+  </div>
+  <input id="busca" type="search" placeholder="Buscar por nome ou município" aria-label="Buscar produtor">
+  <p id="aviso-fila" class="aviso" hidden></p>
+  <ul id="lista" class="lista"></ul>
+  <p id="vazio" class="vazio" hidden>Nenhum produtor ainda. Toque em <b>Novo produtor</b> na primeira visita.</p>
+ </main>
+ <button type="button" class="fab" id="btn-novo">+ Novo produtor</button>
+</section>
+
+<!-- Cadastro rápido de produtor -->
+<dialog id="dlg-prod" aria-labelledby="dlg-tit">
+ <form id="f-prod" novalidate>
+  <h2 id="dlg-tit">Novo produtor</h2>
+  <label for="p-nome">Nome do produtor</label>
+  <input id="p-nome" autocomplete="off" required>
+  <label for="p-cpf">CPF ou CNPJ</label>
+  <input id="p-cpf" inputmode="numeric" autocomplete="off">
+  <label for="p-tel">Telefone / WhatsApp</label>
+  <input id="p-tel" type="tel" inputmode="tel" autocomplete="off">
+  <label for="p-email">E-mail</label>
+  <input id="p-email" type="email" inputmode="email" autocomplete="off">
+  <div class="dupla">
+   <div><label for="p-mun">Município</label><input id="p-mun" autocomplete="off"></div>
+   <div><label for="p-uf">UF</label><input id="p-uf" maxlength="2" autocomplete="off"></div>
+  </div>
+  <p class="msg" id="msg-prod" role="alert"></p>
+  <div class="acoes">
+   <button type="button" class="btn-s" id="prod-cancelar">Cancelar</button>
+   <button type="submit" class="btn-g">Salvar</button>
+  </div>
+  <p class="rodape-dlg">Perfil de tecnologia, potencial e propriedade entram nas próximas fases.</p>
+ </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
