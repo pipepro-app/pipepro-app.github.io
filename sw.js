@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para abrir sem sinal. Os dados ficam no localStorage do app.
-const VERSAO = 'pipe-pro-v0.2.0';
-const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'img/logo-branco.png', 'img/icon-192.png', 'img/icon-512.png'];
+const VERSAO = 'pipe-pro-v0.2.1';
+const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'img/logo-pipepro.png', 'img/fundo-login.webp', 'img/favicon.png', 'img/icon-192.png', 'img/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

@@ -3,21 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#004d27">
+<meta name="theme-color" content="#020b26">
 <title>Pipe Pro</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="img/icon-192.png">
-<link rel="apple-touch-icon" href="img/icon-192.png">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" as="image" href="img/fundo-login.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.2.0">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=0.2.1">
 </head>
 <body>
 
 <!-- Configuração do endereço da API (só aparece se não houver um) -->
-<section id="tela-config" class="tela entrada" hidden>
- <img class="logo" src="img/logo-branco.png" alt="pipeBR">
- <h1>Configurar o Pipe Pro</h1>
+<section id="tela-config" class="tela entrada" aria-label="Pipe Pro" hidden>
  <p class="ajuda">Cole o endereço do app da web do Google Apps Script (termina em <b>/exec</b>). Isso é feito uma vez por aparelho.</p>
  <form id="f-config" novalidate>
   <label for="cfg-url">Endereço da API</label>
@@ -28,10 +27,9 @@
 </section>
 
 <!-- Login -->
-<section id="tela-login" class="tela entrada" hidden>
- <img class="logo" src="img/logo-branco.png" alt="pipeBR">
- <h1>Entrar no Pipe Pro</h1>
+<section id="tela-login" class="tela entrada" aria-label="Pipe Pro" hidden>
  <form id="f-login" novalidate>
+  <h1>Acesse sua conta</h1>
   <label for="login-email">E-mail</label>
   <input id="login-email" type="email" inputmode="email" autocomplete="username" required>
   <label for="login-senha">Senha</label>
@@ -44,11 +42,10 @@
 </section>
 
 <!-- Primeiro acesso -->
-<section id="tela-primeiro" class="tela entrada" hidden>
- <img class="logo" src="img/logo-branco.png" alt="pipeBR">
- <h1>Criar sua senha</h1>
- <p class="ajuda">Use o e-mail que o administrador cadastrou para você.</p>
+<section id="tela-primeiro" class="tela entrada" aria-label="Pipe Pro" hidden>
  <form id="f-primeiro" novalidate>
+  <h1>Criar sua senha</h1>
+  <p class="ajuda">Use o e-mail que o administrador cadastrou para você.</p>
   <label for="pa-email">E-mail</label>
   <input id="pa-email" type="email" inputmode="email" autocomplete="username" required>
   <label for="pa-senha">Nova senha (mínimo 8 caracteres)</label>
@@ -65,7 +62,7 @@
 <section id="tela-inicio" class="tela" hidden>
  <header class="barra">
   <div class="barra-top">
-   <img src="img/logo-branco.png" alt="pipeBR" class="mini">
+   <img src="img/logo-pipepro.png" alt="pipePRO" class="mini">
    <span class="rede" data-rede>online</span>
   </div>
   <div class="barra-tit">
@@ -229,6 +226,6 @@
  </form>
 </dialog>
 
-<script src="app.js?v=0.2.0"></script>
+<script src="app.js?v=0.2.1"></script>
 </body>
 </html>
