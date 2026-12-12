@@ -11,7 +11,7 @@
 <link rel="preload" as="image" href="img/fundo-login.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.6.0">
+<link rel="stylesheet" href="styles.css?v=0.7.0">
 </head>
 <body>
 
@@ -123,6 +123,7 @@
  <div class="faixa"></div>
  <nav class="abas" role="tablist" aria-label="Partes da ficha">
   <button type="button" role="tab" data-aba="dados">Dados</button>
+  <button type="button" role="tab" data-aba="visitas">Visitas</button>
   <button type="button" role="tab" data-aba="propriedade">Propriedade</button>
   <button type="button" role="tab" data-aba="perfil">Perfil</button>
   <button type="button" role="tab" data-aba="calib">Calibração</button>
@@ -136,6 +137,13 @@
    <ul id="lista-faz" class="lista"></ul>
    <p id="vazio-faz" class="vazio pouco" hidden>Nenhuma fazenda cadastrada.</p>
    <button type="button" class="btn-linha" id="btn-faz">+ Adicionar fazenda</button>
+  </div>
+  <div data-painel="visitas" role="tabpanel" hidden>
+   <button type="button" class="btn-y escuro" id="btn-visita">Nova visita</button>
+   <div id="vis-abertas"></div>
+   <div class="cab-lista" id="vis-cab" hidden><h2>Visitas concluídas</h2><span id="n-vis" class="cont"></span></div>
+   <ul id="lista-vis" class="lista"></ul>
+   <p id="vazio-vis" class="vazio pouco" hidden>Nenhuma visita ainda. Abra a visita com a lista do que vai fazer: no campo você marca o que fez, e o relatório mostra o que foi feito e o que ficou pendente.</p>
   </div>
   <div data-painel="propriedade" role="tabpanel" hidden>
    <div class="seg" id="prop-fazendas" role="group" aria-label="Fazenda"></div>
@@ -352,6 +360,47 @@
  </form>
 </section>
 
+<!-- Visita: dia, fazenda, objetivo e checklist -->
+<section id="tela-vis" class="tela" hidden>
+ <header class="barra">
+  <div class="barra-top">
+   <button type="button" class="voltar" data-voltar>‹ Cancelar</button>
+   <span class="rede" data-rede>online</span>
+  </div>
+  <div class="barra-tit"><div><b id="vis-tit">Nova visita</b><span id="vis-quem"></span></div></div>
+ </header>
+ <div class="faixa"></div>
+ <form id="f-vis" class="corpo ficha" novalidate>
+  <fieldset>
+   <legend><span>1</span> Quando e onde</legend>
+   <div class="dupla2">
+    <div><label for="vis-dia">Dia</label><input type="date" id="vis-dia"></div>
+    <div><label for="vis-faz">Fazenda</label><select id="vis-faz"></select></div>
+   </div>
+   <label for="vis-obj">Objetivo da visita</label>
+   <textarea id="vis-obj" rows="2" maxlength="1000" placeholder="ex.: acompanhar o plantio da soja"></textarea>
+  </fieldset>
+  <fieldset>
+   <legend><span>2</span> O que vou fazer</legend>
+   <p class="dica">Toque nas sugestões ou escreva seus itens. No campo, marque o que foi feito.</p>
+   <div class="sugestoes" id="vis-sug"></div>
+   <div class="add-item">
+    <input id="vis-novo" maxlength="200" placeholder="Outro item da lista" autocomplete="off" aria-label="Novo item da lista">
+    <button type="button" class="btn-s" id="vis-add">Adicionar</button>
+   </div>
+   <p class="vis-prog" id="vis-prog" aria-live="polite"></p>
+   <ul class="check-lista edit" id="vis-itens"></ul>
+   <p class="vazio pouco" id="vis-vazio">A lista está vazia.</p>
+  </fieldset>
+  <div class="placar">
+   <p class="msg" id="msg-vis" role="alert"></p>
+   <button type="submit" class="btn-g grande">Salvar visita</button>
+   <button type="button" class="btn-s grande" id="vis-rel" hidden>Salvar e gerar relatório</button>
+   <button type="button" class="link" id="vis-reabrir" hidden>Reabrir a visita</button>
+  </div>
+ </form>
+</section>
+
 <!-- Relatório da visita (PDF) -->
 <section id="tela-rel" class="tela" hidden>
  <header class="barra">
@@ -364,7 +413,9 @@
  <div class="faixa"></div>
  <form id="f-rel" class="corpo ficha" novalidate>
   <fieldset>
-   <legend><span>1</span> Período</legend>
+   <legend><span>1</span> Visita e período</legend>
+   <div id="rel-vis-caixa"><label for="rel-vis">Visita</label><select id="rel-vis"></select></div>
+   <p class="dica">Período dos registros (calibrações, observações e fotos)</p>
    <div class="chips" id="rel-periodos" role="radiogroup" aria-label="Período"></div>
    <div class="dupla2" id="rel-datas" hidden>
     <div><label for="rel-de">De</label><input type="date" id="rel-de"></div>
@@ -459,8 +510,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.6.0"></script>
-<script src="pdf.js?v=0.6.0"></script>
-<script src="app.js?v=0.6.0"></script>
+<script src="shp.js?v=0.7.0"></script>
+<script src="pdf.js?v=0.7.0"></script>
+<script src="app.js?v=0.7.0"></script>
 </body>
 </html>

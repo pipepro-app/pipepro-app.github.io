@@ -275,3 +275,36 @@ dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-fil
 .acoes.col{flex-direction:column}
 .acoes.col>*{flex:none;height:50px;border-radius:14px;font-weight:700;font-size:17px;display:grid;place-items:center;text-decoration:none}
 .acoes.col>[hidden]{display:none}
+
+/* visitas e checklist */
+.cartao.visita{border-color:#8fdd3c55}
+.cartao.visita .cat{display:block;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--g)}
+.cartao.visita b{font-size:18px}
+.cartao.visita .obj{margin:6px 0 0;color:var(--ink)}
+.prog{margin-top:10px;font-size:14px;font-weight:700;color:var(--mut)}
+.prog .barra-n{margin-top:6px}
+.check-lista{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+.check-lista li{border:1px solid var(--line2);border-radius:14px;background:var(--bg2);padding:4px 8px 4px 4px}
+.check-lista label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;flex:1;position:relative;margin:0;font-weight:600;color:var(--ink)}
+.check-lista input[type=checkbox]{appearance:none;-webkit-appearance:none;width:24px;height:24px;margin:0 0 0 6px;border-radius:7px;border:2px solid var(--line2);flex:none;display:grid;place-items:center;background:transparent}
+.check-lista input[type=checkbox]:checked{background:var(--g) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23031230' stroke-width='3'/%3E%3C/svg%3E") center/17px no-repeat;border-color:var(--g)}
+.check-lista input:checked+span{color:var(--mut);text-decoration:line-through;text-decoration-color:#8fdd3c99}
+.check-lista small{display:block;margin:0 0 6px 40px;color:var(--mut);font-size:13px}
+.check-lista .item-lin{display:flex;align-items:center;gap:6px}
+.tirar-item{width:40px;height:40px;border-radius:12px;border:0;background:transparent;color:var(--mut);font-size:22px;flex:none}
+#vis-itens .nota-item{width:calc(100% - 40px);margin:0 0 8px 40px;min-height:42px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--ink);padding:8px 10px;font-size:15px}
+.sugestoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.sugestoes:empty{display:none}
+.sugestoes button{min-height:40px;padding:6px 12px;border-radius:99px;border:1px dashed #8fdd3c88;background:#8fdd3c12;color:var(--g);font-weight:700;font-size:14px;text-align:left}
+.add-item{display:flex;gap:8px;margin-top:12px}
+.add-item input{flex:1;min-width:0}
+.add-item .btn-s{flex:none;padding:0 16px;border-radius:12px;font-weight:700;min-height:48px}
+.vis-prog{margin:12px 0 0;font-weight:700;color:var(--g);font-size:14px}
+.vis-prog:empty{display:none}
+.vis-bts{display:flex;gap:8px;margin-top:14px}
+.vis-bts button{height:48px;border-radius:14px;font-weight:700;font-size:15px}
+.vis-bts .btn-s{flex:0 0 auto;padding:0 16px}
+.vis-bts .btn-g{flex:1}
+.link-rel{display:inline-block;margin-top:6px;color:var(--g);font-weight:700;font-size:14px}
+#tela-vis .placar{position:static;background:none}
+.btn-s.grande{width:100%;height:50px;border-radius:16px;font-weight:700;font-size:16px;margin-top:8px}

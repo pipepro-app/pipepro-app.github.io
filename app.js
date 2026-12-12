@@ -137,7 +137,7 @@ const CFG_PADRAO = {
 };
 let cfg = { ...CFG_PADRAO, ...(pegar('pp_cfg', null) || {}) };
 let cfgLida = false;
-const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [], observacoes: [], fotos: [], relatorios: [] });
+const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [], observacoes: [], fotos: [], relatorios: [], visitas: [] });
 let base = BASE_VAZIA();
 let geo = {}; // contorno de cada talhão (fica no IndexedDB: pode passar do limite do localStorage)
 let erros = [];
@@ -171,10 +171,10 @@ const idb = (() => {
 const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio' };
-const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos', salvarRelatorio: 'relatorios' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio', salvarVisita: 'visita' };
+const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos', salvarRelatorio: 'relatorios', salvarVisita: 'visitas' };
 const regDe = item => item?.dados?.[REG[item.acao]];
-const nomeReg = r => r?.nome || r?.nome_arquivo || r?.titulo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
+const nomeReg = r => r?.nome || r?.nome_arquivo || r?.titulo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.checklist ? 'visita de ' + diaBR(diaDe(r.dia)) : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
 
 function enfileirar(acao, registro) {
   const item = { acao, dados: { [REG[acao]]: registro }, criado_em: new Date().toISOString() };
@@ -188,7 +188,7 @@ function enfileirar(acao, registro) {
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
   const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])],
-    equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])], observacoes: [...(base.observacoes || [])], fotos: [...(base.fotos || [])], relatorios: [...(base.relatorios || [])] };
+    equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])], observacoes: [...(base.observacoes || [])], fotos: [...(base.fotos || [])], relatorios: [...(base.relatorios || [])], visitas: [...(base.visitas || [])] };
   fila.forEach(f => {
     if (f.acao === 'salvarPropriedade') { // o envio novo substitui os talhões da fazenda
       const r = regDe(f);
@@ -300,7 +300,7 @@ async function sincronizar() {
     const novasMinis = {};
     const fotos = (r.fotos || []).map(x => { if (x.miniatura) novasMinis[x.id] = x.miniatura; const { miniatura, ...resto } = x; return resto; });
     base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [],
-      observacoes: r.observacoes || [], fotos, relatorios: r.relatorios || [] };
+      observacoes: r.observacoes || [], fotos, relatorios: r.relatorios || [], visitas: r.visitas || [] };
     minis = novasMinis;
     idb.guardar(chaveMini(), minis).catch(() => { });
     geo = novoGeo;
@@ -380,7 +380,7 @@ addEventListener('popstate', e => {
   if (!sess) return;
   const st = e.state || {};
   if (st.tela === 'tela-produtor' && st.id) { prodAtual = st.id; mostrar('tela-produtor'); desenharProdutor(); }
-  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp' || st.tela === 'tela-cal' || st.tela === 'tela-obs' || st.tela === 'tela-rel') history.back(); // não reabre formulários pelo "avançar"
+  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp' || st.tela === 'tela-cal' || st.tela === 'tela-obs' || st.tela === 'tela-rel' || st.tela === 'tela-vis') history.back(); // não reabre formulários pelo "avançar"
   else { prodAtual = null; mostrar('tela-inicio'); desenhar(); }
 });
 document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => {
@@ -388,6 +388,7 @@ document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('clic
   if (b.closest('#tela-shp')) importacao = null;
   if (b.closest('#tela-cal') && calMexida && !window.confirm?.('Descartar esta calibração?')) return;
   if (b.closest('#tela-obs') && obsMexida && !window.confirm?.('Descartar esta observação?')) return;
+  if (b.closest('#tela-vis') && visMexida && !window.confirm?.('Descartar as mudanças desta visita?')) return;
   history.back();
 }));
 
@@ -467,6 +468,7 @@ function desenharProdutor() {
   desenharPropriedade(p, v);
   desenharCalibracoes(p, v);
   desenharObservacoes(p, v);
+  desenharVisitas(p, v);
   $('perfil-hist').innerHTML = perfis.length > 1 ? `<div class="hist"><h3>Avaliações anteriores</h3><ul class="lista">${perfis.slice(1).map(x =>
     `<li><span>${esc(dataBR(x.data))}</span><span class="num">Tec ${esc(x.nota_tecnologia)} · Pot ${esc(x.nota_potencial)}</span></li>`).join('')}</ul></div>` : '';
   avisos();
@@ -1106,12 +1108,176 @@ $('f-obs').addEventListener('submit', async e => {
   } finally { botao.disabled = false; }
 });
 
+// ---------- visitas: lista do que fazer (checklist) ----------
+// O agrônomo abre a visita com o que pretende fazer, marca no campo o que fez, e a lista entra no relatório.
+const SUGESTOES_PADRAO = 'Avaliar o perfil do produtor;Calibrar o piloto automático;Calibrar a semeadora;Medir a precisão das passadas;Vistoriar os talhões;Verificar a irrigação;Tirar fotos da lavoura;Passar as recomendações ao produtor';
+const sugestoesChecklist = () => String(cfg.checklist_sugestoes || SUGESTOES_PADRAO).split(';').map(s => s.trim()).filter(Boolean);
+const progresso = vis => { const l = vis.checklist || []; return [l.filter(x => x.feito).length, l.length]; };
+const concluida = vis => vis.status === 'concluida';
+const ordemVisita = (a, b) => (diaDe(b.dia) || '').localeCompare(diaDe(a.dia) || '') || new Date(b.criado_em || 0) - new Date(a.criado_em || 0);
+let visEditando = null, visItens = [], visMexida = false;
+
+function desenharVisitas(p, v) {
+  const vs = v.visitas.filter(x => x.produtor_id === p.id).sort(ordemVisita);
+  const abertas = vs.filter(x => !concluida(x)), feitas = vs.filter(concluida);
+  const nomeF = id => v.fazendas.find(f => f.id === id)?.nome || '';
+  const relDe = id => v.relatorios.filter(r => r.visita_id === id).sort((a, b) => new Date(b.data) - new Date(a.data))[0];
+  $('vis-abertas').innerHTML = abertas.map(x => {
+    const [f, n] = progresso(x);
+    return `<div class="cartao visita" data-vis="${esc(x.id)}">
+      <div class="lin"><div><small class="cat">Visita em aberto</small><b>${esc(diaBR(diaDe(x.dia)))}${nomeF(x.fazenda_id) ? ' · ' + esc(nomeF(x.fazenda_id)) : ''}</b></div>${x._pend ? pill(true) : ''}</div>
+      ${x.objetivo ? `<p class="obj">${esc(x.objetivo)}</p>` : ''}
+      ${n ? `<div class="prog"><span>${f} de ${n} ${n === 1 ? 'item feito' : 'itens feitos'}</span><div class="barra-n"><i style="width:${(f / n * 100).toFixed(0)}%"></i></div></div>
+      <ul class="check-lista">${x.checklist.map(it => `<li><label><input type="checkbox" data-item="${esc(it.id)}"${it.feito ? ' checked' : ''}><span>${esc(it.texto)}</span></label>${it.nota ? `<small>${esc(it.nota)}</small>` : ''}</li>`).join('')}</ul>`
+      : '<p class="nota">Sem itens na lista. Toque em Editar para montar.</p>'}
+      <div class="vis-bts"><button type="button" class="btn-s" data-vis-editar>Editar</button><button type="button" class="btn-g" data-vis-concluir>Concluir e gerar relatório</button></div>
+    </div>`;
+  }).join('');
+  $('lista-vis').innerHTML = feitas.map(x => {
+    const [f, n] = progresso(x), r = relDe(x.id);
+    return `<li data-vis="${esc(x.id)}" tabindex="0" role="button"><div class="lin"><b>${esc(diaBR(diaDe(x.dia)))}${nomeF(x.fazenda_id) ? ' · ' + esc(nomeF(x.fazenda_id)) : ''}</b>${x._pend ? pill(true) : '<span class="pill">Concluída</span>'}</div>
+      <small>${esc([n ? f + ' de ' + n + ' itens feitos' : 'sem lista', x.objetivo].filter(Boolean).join(' · '))}</small>
+      ${r ? (r.pdf_url ? `<a class="link-rel" href="${esc(r.pdf_url)}" target="_blank" rel="noopener">Relatório no Drive</a>` : '<small>Relatório aguardando sinal</small>') : ''}</li>`;
+  }).join('');
+  $('vis-cab').hidden = !feitas.length;
+  $('n-vis').textContent = feitas.length ? String(feitas.length) : '';
+  $('vazio-vis').hidden = vs.length > 0;
+}
+const salvarVisitaJa = vis => enfileirar('salvarVisita', { ...semExtras(vis), checklist: vis.checklist || [] });
+$('vis-abertas').addEventListener('change', e => {
+  const cx = e.target.closest('input[data-item]'), card = e.target.closest('[data-vis]');
+  if (!cx || !card) return;
+  const vis = visao().visitas.find(x => x.id === card.dataset.vis);
+  if (!vis) return;
+  salvarVisitaJa({ ...vis, checklist: vis.checklist.map(it => it.id === cx.dataset.item ? { ...it, feito: cx.checked } : it) });
+});
+$('vis-abertas').addEventListener('click', e => {
+  const card = e.target.closest('[data-vis]');
+  if (!card) return;
+  const vis = visao().visitas.find(x => x.id === card.dataset.vis);
+  if (!vis) return;
+  if (e.target.closest('[data-vis-editar]')) abrirVisita(vis);
+  if (e.target.closest('[data-vis-concluir]')) {
+    const [f, n] = progresso(vis);
+    if (n > f && !window.confirm?.('Ainda ' + (n - f === 1 ? 'falta 1 item' : 'faltam ' + (n - f) + ' itens') + ' da lista. Concluir assim mesmo? Os itens não feitos aparecem como pendentes no relatório.')) return;
+    salvarVisitaJa({ ...vis, status: 'concluida' });
+    abrirRelatorio(vis.id);
+  }
+});
+const abrirVisItem = li => { const vis = visao().visitas.find(x => x.id === li.dataset.vis); if (vis) abrirVisita(vis); };
+$('lista-vis').addEventListener('click', e => { if (e.target.closest('a')) return; const li = e.target.closest('li[data-vis]'); if (li) abrirVisItem(li); });
+$('lista-vis').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('li[data-vis]'); if (li) { e.preventDefault(); abrirVisItem(li); } } });
+
+// tela da visita
+function abrirVisita(vis) {
+  const v = visao();
+  const p = v.produtores.find(x => x.id === prodAtual);
+  if (!p) return;
+  visEditando = vis || null;
+  visItens = (vis?.checklist || []).map(x => ({ ...x }));
+  $('vis-tit').textContent = vis ? (concluida(vis) ? 'Visita concluída' : 'Visita em aberto') : 'Nova visita';
+  $('vis-quem').textContent = p.nome;
+  $('vis-dia').value = diaDe(vis?.dia) || diaLocal(new Date());
+  const faz = fazendasDe(prodAtual, v);
+  $('vis-faz').innerHTML = '<option value="">Não informar</option>' + faz.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('');
+  $('vis-faz').value = vis ? (vis.fazenda_id || '') : (faz.length === 1 ? faz[0].id : faz.some(f => f.id === fazProp) ? fazProp : '');
+  $('vis-obj').value = vis?.objetivo || '';
+  $('vis-novo').value = '';
+  $('msg-vis').textContent = '';
+  $('vis-rel').hidden = !vis;
+  $('vis-reabrir').hidden = !vis || !concluida(vis);
+  desenharItens();
+  visMexida = false;
+  history.pushState({ tela: 'tela-vis' }, '');
+  mostrar('tela-vis');
+  scrollTo(0, 0);
+}
+function desenharItens() {
+  const usados = new Set(visItens.map(x => x.texto.toLowerCase()));
+  $('vis-sug').innerHTML = sugestoesChecklist().filter(s => !usados.has(s.toLowerCase())).map(s => `<button type="button" data-sug="${esc(s)}">+ ${esc(s)}</button>`).join('');
+  $('vis-itens').innerHTML = visItens.map(it => `<li data-i="${esc(it.id)}"><div class="item-lin"><label><input type="checkbox"${it.feito ? ' checked' : ''}><span>${esc(it.texto)}</span></label>
+    <button type="button" class="tirar-item" aria-label="Tirar ${esc(it.texto)} da lista">×</button></div>
+    ${it.feito ? `<input class="nota-item" maxlength="500" placeholder="Anotação (opcional): o que foi feito, valores…" value="${esc(it.nota || '')}" aria-label="Anotação de ${esc(it.texto)}">` : ''}</li>`).join('');
+  $('vis-vazio').hidden = visItens.length > 0;
+  const [f, n] = progresso({ checklist: visItens });
+  $('vis-prog').textContent = n ? f + ' de ' + n + (n === 1 ? ' item feito' : ' itens feitos') : '';
+}
+function addItem(texto) {
+  texto = String(texto || '').trim().slice(0, 200);
+  if (!texto) return;
+  if (visItens.some(x => x.texto.toLowerCase() === texto.toLowerCase())) { $('msg-vis').textContent = 'Este item já está na lista.'; return; }
+  if (visItens.length >= 60) { $('msg-vis').textContent = 'A lista chegou a 60 itens.'; return; }
+  $('msg-vis').textContent = '';
+  visItens.push({ id: uuid(), texto, feito: false, nota: '' });
+  visMexida = true;
+  desenharItens();
+}
+$('vis-sug').addEventListener('click', e => { const b = e.target.closest('[data-sug]'); if (b) addItem(b.dataset.sug); });
+$('vis-add').addEventListener('click', () => { addItem($('vis-novo').value); $('vis-novo').value = ''; $('vis-novo').focus(); });
+$('vis-novo').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('vis-add').click(); } });
+$('vis-itens').addEventListener('click', e => {
+  const b = e.target.closest('.tirar-item');
+  if (!b) return;
+  visItens = visItens.filter(x => x.id !== b.closest('li').dataset.i);
+  visMexida = true;
+  desenharItens();
+});
+$('vis-itens').addEventListener('change', e => {
+  if (e.target.type !== 'checkbox') return;
+  const it = visItens.find(x => x.id === e.target.closest('li').dataset.i);
+  it.feito = e.target.checked;
+  visMexida = true;
+  desenharItens();
+});
+$('vis-itens').addEventListener('input', e => {
+  if (!e.target.classList.contains('nota-item')) return;
+  visItens.find(x => x.id === e.target.closest('li').dataset.i).nota = e.target.value;
+  visMexida = true;
+});
+$('f-vis').addEventListener('input', e => { if (e.target.id !== 'vis-novo') visMexida = true; });
+function lerVisita(status) {
+  const dia = $('vis-dia').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) { $('msg-vis').textContent = 'Informe o dia da visita.'; return null; }
+  const pendente = $('vis-novo').value.trim();
+  if (pendente) { addItem(pendente); $('vis-novo').value = ''; } // escreveu e não tocou em Adicionar
+  return { ...(visEditando ? semExtras(visEditando) : {}), id: visEditando?.id || uuid(), produtor_id: prodAtual, agronomo_id: visEditando?.agronomo_id || sess.usuario.id,
+    dia, fazenda_id: $('vis-faz').value, objetivo: $('vis-obj').value.trim(), status: status || visEditando?.status || 'aberta',
+    checklist: visItens.map(x => ({ id: x.id, texto: x.texto, feito: !!x.feito, nota: x.feito ? String(x.nota || '').trim() : '' })) };
+}
+$('f-vis').addEventListener('submit', e => {
+  e.preventDefault();
+  const vis = lerVisita();
+  if (!vis) return;
+  enfileirar('salvarVisita', vis);
+  visMexida = false;
+  abaAtual = 'visitas';
+  history.back();
+});
+$('vis-reabrir').addEventListener('click', () => {
+  const vis = lerVisita('aberta');
+  if (!vis) return;
+  enfileirar('salvarVisita', vis);
+  visMexida = false;
+  abaAtual = 'visitas';
+  history.back();
+});
+$('vis-rel').addEventListener('click', () => {
+  const vis = lerVisita();
+  if (!vis) return;
+  enfileirar('salvarVisita', vis);
+  visMexida = false;
+  abaAtual = 'visitas';
+  addEventListener('popstate', () => setTimeout(() => abrirRelatorio(vis.id)), { once: true }); // abre depois de voltar para a ficha
+  history.back();
+});
+$('btn-visita').addEventListener('click', () => abrirVisita(null));
+
 // ---------- relatório da visita (PDF feito no celular) ----------
 // O PDF sai na hora, mesmo sem sinal: dá para mandar pelo WhatsApp ali mesmo.
 // Ele espera no IndexedDB (pdf_<id>) e sobe pela fila para Clientes / produtor / Relatórios no Drive.
 const COR_PDF = { navy: '#020b26', azul: '#16357a', verde: '#8fdd3c', verdeEsc: '#3f7d16', texto: '#1d2433', mut: '#5d6878', linha: '#d5dbe4', zebra: '#f4f6f9',
   fora: '#b42318', foraFundo: '#fdecea', ok: '#23753a', okFundo: '#e4f4e6', laranja: '#c96a12' };
-const PARTES_REL = [['perfil', 'Perfil do produtor', 'notas e tecnologia'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['calibracoes', 'Calibrações', 'medições e resultado'],
+const PARTES_REL = [['plano', 'Plano da visita', 'objetivo e checklist'], ['perfil', 'Perfil do produtor', 'notas e tecnologia'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['calibracoes', 'Calibrações', 'medições e resultado'],
   ['observacoes', 'Observações', 'texto e local'], ['fotos', 'Fotos', 'das calibrações e observações']];
 const p2 = n => String(n).padStart(2, '0');
 const diaLocal = d => { const x = new Date(d); return isNaN(x) ? '' : x.getFullYear() + '-' + p2(x.getMonth() + 1) + '-' + p2(x.getDate()); };
@@ -1124,7 +1290,7 @@ const deBase64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 const tamanhoTxt = n => n > 1048576 ? (n / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 
 /** Tudo o que entra no relatório: registros do período, numerados em ordem (C1, C2… O1, O2…). */
-function dadosRelatorio(prodId, de, ate, fazId, v) {
+function dadosRelatorio(prodId, de, ate, fazId, v, visId) {
   const p = v.produtores.find(x => x.id === prodId);
   const noPeriodo = r => { const d = diaLocal(r.data); return d && d >= de && d <= ate && (!fazId || r.fazenda_id === fazId); };
   const ordem = (a, b) => new Date(a.data) - new Date(b.data);
@@ -1135,7 +1301,8 @@ function dadosRelatorio(prodId, de, ate, fazId, v) {
   const fazendas = fazendasDe(prodId, v).filter(f => !fazId || f.id === fazId);
   const usadas = new Set([...cals, ...obs].map(r => r.fazenda_id).filter(Boolean));
   const nFotos = cals.reduce((s, c) => s + fotosDe('calibracao', c.id).length, 0) + obs.reduce((s, o) => s + fotosDe('observacao', o.id).length, 0);
-  return { p, de, ate, fazId, cals, obs, fotosDe, perfil, fazendas, usadas, nFotos, v,
+  const visita = visId ? v.visitas.find(x => x.id === visId) || null : null;
+  return { p, de, ate, fazId, cals, obs, fotosDe, perfil, fazendas, usadas, nFotos, v, visita,
     talhoesVisitados: new Set([...cals, ...obs].map(r => r.talhao_id).filter(Boolean)) };
 }
 
@@ -1331,7 +1498,7 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
   y += 8;
   const periodo = R.de === R.ate ? diaBR(R.de) : diaBR(R.de) + ' a ' + diaBR(R.ate);
   const fazTxt = R.fazId ? nomeFaz(R.fazId) : (R.usadas.size ? [...R.usadas].map(nomeFaz).filter(Boolean).join(', ') : R.fazendas.map(f => f.nome).join(', '));
-  const info = [['Período da visita', periodo], ['Fazenda', fazTxt || '–'], ['Agrônomo responsável', (u.nome || u.email) + (u.crea ? ' · CREA ' + u.crea : '')], ['Emitido em', dataBR(new Date()) + ' às ' + horaBR(new Date())]];
+  const info = [[R.visita ? 'Visita' : 'Período da visita', R.visita ? diaBR(diaDe(R.visita.dia)) + (R.de !== R.ate || R.de !== diaDe(R.visita.dia) ? ' (registros de ' + periodo + ')' : '') : periodo], ['Fazenda', fazTxt || '–'], ['Agrônomo responsável', (u.nome || u.email) + (u.crea ? ' · CREA ' + u.crea : '')], ['Emitido em', dataBR(new Date()) + ' às ' + horaBR(new Date())]];
   const colW = (LW - 24) / 2;
   const linhasInfo = [info.slice(0, 2), info.slice(2)];
   const altInfo = 2 * 38 + 14;
@@ -1361,6 +1528,34 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
     doc.texto(x + 12, y + 50, PipePdf.quebrar(s, bw - 18, 7)[0] || '', { tam: 7, cor: C.mut });
   });
   y += 70;
+
+  // plano da visita: objetivo e checklist com o que foi feito
+  if (partes.plano && R.visita) {
+    const lista = R.visita.checklist || [];
+    const [f, n] = progresso(R.visita);
+    titulo('Plano da visita', 60);
+    if (R.visita.objetivo) { doc.texto(M, y + 9, 'Objetivo:', { tam: 9, negrito: true }); const ini = y; texto(R.visita.objetivo, { x: M + 56, larg: LW - 56, tam: 9.5 }); y = Math.max(y, ini + 13) + 6; }
+    if (n) {
+      doc.texto(M, y + 9, f + ' de ' + n + (n === 1 ? ' item feito' : ' itens feitos'), { tam: 9, negrito: true, cor: f === n ? C.ok : C.texto });
+      doc.retangulo(M + 130, y + 4, LW - 130, 5, { preench: '#dde3ea', raio: 2.5 });
+      if (f) doc.retangulo(M + 130, y + 4, (LW - 130) * f / n, 5, { preench: f === n ? C.ok : C.verdeEsc, raio: 2.5 });
+      y += 20;
+      lista.forEach((it, i) => {
+        const linhas = PipePdf.quebrar(it.texto, LW - 90, 9.5, true), notas = it.nota ? PipePdf.quebrar(it.nota, LW - 90, 8.5) : [];
+        const h = linhas.length * 13 + notas.length * 11.5 + 9;
+        precisa(h);
+        if (i % 2 === 0) doc.retangulo(M, y, LW, h, { preench: C.zebra });
+        const cx = M + 8, cy = y + 5;
+        doc.retangulo(cx, cy, 11, 11, { preench: it.feito ? C.okFundo : '#ffffff', borda: it.feito ? C.ok : '#9aa5b4', espessura: 0.9, raio: 2 });
+        if (it.feito) { doc.linha(cx + 2.4, cy + 5.8, cx + 4.7, cy + 8.3, { cor: C.ok, espessura: 1.5 }); doc.linha(cx + 4.7, cy + 8.3, cx + 8.8, cy + 2.8, { cor: C.ok, espessura: 1.5 }); }
+        linhas.forEach((l, k) => doc.texto(M + 28, y + 13 + k * 13, l, { tam: 9.5, negrito: true, cor: it.feito ? C.texto : C.mut }));
+        notas.forEach((l, k) => doc.texto(M + 28, y + 13 + linhas.length * 13 + k * 11.5, l, { tam: 8.5, cor: C.mut }));
+        doc.texto(M + LW - 8, y + 13, it.feito ? 'Feito' : 'Pendente', { tam: 8.5, negrito: true, cor: it.feito ? C.ok : C.laranja, alinhar: 'dir' });
+        y += h;
+      });
+      y += 6;
+    }
+  }
 
   // perfil
   if (partes.perfil && R.perfil) {
@@ -1508,12 +1703,13 @@ function contarRel() {
   const [de, ate] = periodoRel();
   $('rel-datas').hidden = document.querySelector('input[name=rel-per]:checked')?.value !== 'datas';
   if (!de) { $('rel-conta').textContent = 'Escolha as datas.'; return null; }
-  const R = dadosRelatorio(prodAtual, de, ate, $('rel-faz').value, visao());
+  const R = dadosRelatorio(prodAtual, de, ate, $('rel-faz').value, visao(), $('rel-vis').value);
   const pl = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
   $('rel-conta').innerHTML = `<b>${diaBR(de)}${de !== ate ? ' a ' + diaBR(ate) : ''}:</b> ${esc([pl(R.cals.length, 'calibração', 'calibrações'), pl(R.obs.length, 'observação', 'observações'), pl(R.nFotos, 'foto', 'fotos')].join(' · '))}`;
   const pend = [...R.cals, ...R.obs].some(r => r._pend);
   $('rel-pend').hidden = !pend;
   document.querySelector('#rel-partes input[value=perfil]').closest('label').hidden = !R.perfil;
+  document.querySelector('#rel-partes input[value=plano]').closest('label').hidden = !R.visita;
   document.querySelector('#rel-partes input[value=mapa]').closest('label').hidden = !talhoesDe(prodAtual, R.v).length;
   return R;
 }
@@ -1530,7 +1726,18 @@ function desenharRelatorios() {
   }).join('');
   $('rel-ant').hidden = !rs.length;
 }
-function abrirRelatorio() {
+/** Ao escolher a visita, o período vira o dia dela e a fazenda, a da visita. */
+function usarVisitaRel() {
+  const vis = visao().visitas.find(x => x.id === $('rel-vis').value);
+  if (!vis) return;
+  const dia = diaDe(vis.dia);
+  document.querySelector('input[name=rel-per][value="datas"]').checked = true;
+  $('rel-de').value = $('rel-ate').value = dia;
+  if ([...$('rel-faz').options].some(o => o.value === vis.fazenda_id)) $('rel-faz').value = vis.fazenda_id || '';
+}
+$('rel-vis').addEventListener('change', usarVisitaRel);
+function abrirRelatorio(visId) {
+  if (typeof visId !== 'string') visId = '';
   const v = visao();
   const p = v.produtores.find(x => x.id === prodAtual);
   if (!p) return;
@@ -1543,14 +1750,22 @@ function abrirRelatorio() {
   if (faz.length < 2) $('rel-faz').innerHTML = '<option value="">Todas</option>';
   document.querySelectorAll('#rel-partes input').forEach(i => { i.checked = true; });
   $('rel-de').value = $('rel-ate').value = diaLocal(new Date());
-  // começa no menor período que tem registro
-  let escolhido = 'hoje';
-  for (const [k] of PERIODOS.slice(0, 3)) {
-    document.querySelector(`input[name=rel-per][value="${k}"]`).checked = true;
-    const R = contarRel();
-    if (R && (R.cals.length || R.obs.length)) { escolhido = k; break; }
+  const vs = v.visitas.filter(x => x.produtor_id === prodAtual).sort(ordemVisita);
+  $('rel-vis').innerHTML = '<option value="">Nenhuma (só o período)</option>' + vs.map(x => `<option value="${esc(x.id)}">${esc(diaBR(diaDe(x.dia)) + (x.objetivo ? ' · ' + x.objetivo.slice(0, 40) : '') + (concluida(x) ? '' : ' (em aberto)'))}</option>`).join('');
+  $('rel-vis-caixa').hidden = !vs.length;
+  // visita pedida, ou a de hoje; sem visita, o menor período que tem registro
+  const hoje = diaLocal(new Date());
+  $('rel-vis').value = visId && vs.some(x => x.id === visId) ? visId : (vs.find(x => diaDe(x.dia) === hoje)?.id || '');
+  if ($('rel-vis').value) usarVisitaRel();
+  else {
+    let escolhido = 'hoje';
+    for (const [k] of PERIODOS.slice(0, 3)) {
+      document.querySelector(`input[name=rel-per][value="${k}"]`).checked = true;
+      const R = contarRel();
+      if (R && (R.cals.length || R.obs.length)) { escolhido = k; break; }
+    }
+    document.querySelector(`input[name=rel-per][value="${escolhido}"]`).checked = true;
   }
-  document.querySelector(`input[name=rel-per][value="${escolhido}"]`).checked = true;
   contarRel();
   desenharRelatorios();
   history.pushState({ tela: 'tela-rel' }, '');
@@ -1566,7 +1781,7 @@ $('f-rel').addEventListener('submit', async e => {
   const R = contarRel(), msg = $('msg-rel');
   if (!R) return;
   const partes = partesRel();
-  if (!R.cals.length && !R.obs.length && !$('rel-texto').value.trim() && !(partes.perfil && R.perfil)) {
+  if (!R.cals.length && !R.obs.length && !$('rel-texto').value.trim() && !(partes.perfil && R.perfil) && !(partes.plano && R.visita)) {
     msg.textContent = 'Não há calibrações nem observações neste período. Escolha outro período ou escreva as considerações finais.';
     return;
   }
@@ -1588,7 +1803,7 @@ $('f-rel').addEventListener('submit', async e => {
     let guardou = true;
     try { await idb.guardar('pdf_' + id, paraBase64(bytes)); } catch (x) { guardou = false; }
     if (guardou) {
-      enfileirar('salvarRelatorio', { id, produtor_id: R.p.id, data: new Date().toISOString(), periodo_de: R.de, periodo_ate: R.ate, fazenda_id: R.fazId || '',
+      enfileirar('salvarRelatorio', { id, visita_id: R.visita?.id || '', produtor_id: R.p.id, data: new Date().toISOString(), periodo_de: R.de, periodo_ate: R.ate, fazenda_id: R.fazId || '',
         titulo: nome.replace(/\.pdf$/, ''), nome_arquivo: nome, n_calibracoes: partes.calibracoes ? R.cals.length : 0, n_observacoes: partes.observacoes ? R.obs.length : 0,
         n_fotos: Object.keys(fotos).length, n_paginas: doc.paginas.length, tamanho_bytes: bytes.length, pdf_ref: true });
     }
