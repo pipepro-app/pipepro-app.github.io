@@ -137,7 +137,7 @@ const CFG_PADRAO = {
 };
 let cfg = { ...CFG_PADRAO, ...(pegar('pp_cfg', null) || {}) };
 let cfgLida = false;
-const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [], observacoes: [], fotos: [] });
+const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [], observacoes: [], fotos: [], relatorios: [] });
 let base = BASE_VAZIA();
 let geo = {}; // contorno de cada talhão (fica no IndexedDB: pode passar do limite do localStorage)
 let erros = [];
@@ -166,15 +166,15 @@ const idb = (() => {
       t.onerror = () => falha(t.error);
     });
   };
-  return { pegar: k => tx('readonly', s => s.get(k)), guardar: (k, v) => tx('readwrite', s => s.put(v, k)), apagar: k => tx('readwrite', s => s.delete(k)) };
+  return { pegar: k => tx('readonly', s => s.get(k)), guardar: (k, v) => tx('readwrite', s => s.put(v, k)), apagar: k => tx('readwrite', s => s.delete(k)), chaves: () => tx('readonly', s => s.getAllKeys()) };
 })();
 const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto' };
-const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio' };
+const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos', salvarRelatorio: 'relatorios' };
 const regDe = item => item?.dados?.[REG[item.acao]];
-const nomeReg = r => r?.nome || r?.nome_arquivo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
+const nomeReg = r => r?.nome || r?.nome_arquivo || r?.titulo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
 
 function enfileirar(acao, registro) {
   const item = { acao, dados: { [REG[acao]]: registro }, criado_em: new Date().toISOString() };
@@ -188,7 +188,7 @@ function enfileirar(acao, registro) {
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
   const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])],
-    equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])], observacoes: [...(base.observacoes || [])], fotos: [...(base.fotos || [])] };
+    equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])], observacoes: [...(base.observacoes || [])], fotos: [...(base.fotos || [])], relatorios: [...(base.relatorios || [])] };
   fila.forEach(f => {
     if (f.acao === 'salvarPropriedade') { // o envio novo substitui os talhões da fazenda
       const r = regDe(f);
@@ -292,7 +292,7 @@ async function sincronizar() {
       fila.shift();
       guardar(chaveFila(), fila);
       if (item.acao === 'salvarPropriedade') idb.apagar('zip_' + regDe(item).id).catch(() => { });
-      if (item.acao === 'salvarFoto') idb.apagar('foto_' + regDe(item).id).catch(() => { });
+      if (item.acao === 'salvarRelatorio') idb.apagar('pdf_' + regDe(item).id).catch(() => { });
     }
     const r = await chamar('listarTudo');
     const novoGeo = {};
@@ -300,12 +300,13 @@ async function sincronizar() {
     const novasMinis = {};
     const fotos = (r.fotos || []).map(x => { if (x.miniatura) novasMinis[x.id] = x.miniatura; const { miniatura, ...resto } = x; return resto; });
     base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [],
-      observacoes: r.observacoes || [], fotos };
+      observacoes: r.observacoes || [], fotos, relatorios: r.relatorios || [] };
     minis = novasMinis;
     idb.guardar(chaveMini(), minis).catch(() => { });
     geo = novoGeo;
     guardar(chaveDados(), base);
     idb.guardar(chaveGeo(), geo).catch(() => { });
+    limparFotosGuardadas();
     if (!cfgLida) {
       const c = await chamar('config');
       cfg = { ...CFG_PADRAO, ...c.config };
@@ -326,8 +327,35 @@ async function sincronizar() {
 }
 let novaTentativa = 0;
 
+/**
+ * As fotos tiradas neste celular ficam guardadas depois de enviadas, para o relatório sair com boa qualidade sem sinal.
+ * Some a cópia de foto com mais de 60 dias, ou que não é de nenhum registro (nunca a que ainda espera na fila de alguém).
+ */
+async function limparFotosGuardadas() {
+  try {
+    const naFila = new Set();
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith('pp_fila_')) (pegar(k, []) || []).forEach(f => { if (f.acao === 'salvarFoto') naFila.add(regDe(f)?.id); });
+    }
+    const limite = Date.now() - 60 * 864e5;
+    const porId = Object.fromEntries(base.fotos.map(f => [f.id, f]));
+    for (const k of await idb.chaves()) {
+      if (!String(k).startsWith('foto_')) continue;
+      const id = k.slice(5), f = porId[id];
+      if (naFila.has(id)) continue;
+      if (!f || new Date(f.tirada_em || f.criado_em).getTime() < limite) await idb.apagar(k);
+    }
+  } catch (e) { console.warn(e); }
+}
+
 /** Na hora de enviar, junta o .zip guardado no IndexedDB ao pedido. */
 async function comAnexo(item) {
+  if (item.acao === 'salvarRelatorio' && item.dados.relatorio.pdf_ref) {
+    const b = await idb.pegar('pdf_' + item.dados.relatorio.id).catch(() => null);
+    const { pdf_ref, ...rel } = item.dados.relatorio;
+    return { relatorio: b ? { ...rel, pdf_base64: b } : rel };
+  }
   if (item.acao === 'salvarFoto' && item.dados.foto.foto_ref) {
     const b = await idb.pegar('foto_' + item.dados.foto.id).catch(() => null);
     const { foto_ref, ...foto } = item.dados.foto;
@@ -352,7 +380,7 @@ addEventListener('popstate', e => {
   if (!sess) return;
   const st = e.state || {};
   if (st.tela === 'tela-produtor' && st.id) { prodAtual = st.id; mostrar('tela-produtor'); desenharProdutor(); }
-  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp' || st.tela === 'tela-cal' || st.tela === 'tela-obs') history.back(); // não reabre formulários pelo "avançar"
+  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp' || st.tela === 'tela-cal' || st.tela === 'tela-obs' || st.tela === 'tela-rel') history.back(); // não reabre formulários pelo "avançar"
   else { prodAtual = null; mostrar('tela-inicio'); desenhar(); }
 });
 document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => {
@@ -960,14 +988,15 @@ async function abrirImagem(arquivo) {
   const url = URL.createObjectURL(arquivo);
   try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
 }
-function reduzir(img, lado, qualidade) {
+function telaReduzida(img, lado) {
   const w0 = img.width || img.naturalWidth, h0 = img.height || img.naturalHeight;
   const k = Math.min(1, lado / Math.max(w0, h0));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', qualidade);
+  return c;
 }
+const reduzir = (img, lado, qualidade) => telaReduzida(img, lado).toDataURL('image/jpeg', qualidade);
 function iniciarFotos(pre) { fotosTela[pre] = []; desenharFotosTela(pre); }
 function desenharFotosTela(pre) {
   const l = fotosTela[pre] || [];
@@ -1075,6 +1104,534 @@ $('f-obs').addEventListener('submit', async e => {
     history.back();
     if (falhou) setTimeout(() => alert?.('A observação foi salva, mas ' + falhou + ' foto(s) não couberam na memória do celular.'), 300);
   } finally { botao.disabled = false; }
+});
+
+// ---------- relatório da visita (PDF feito no celular) ----------
+// O PDF sai na hora, mesmo sem sinal: dá para mandar pelo WhatsApp ali mesmo.
+// Ele espera no IndexedDB (pdf_<id>) e sobe pela fila para Clientes / produtor / Relatórios no Drive.
+const COR_PDF = { navy: '#020b26', azul: '#16357a', verde: '#8fdd3c', verdeEsc: '#3f7d16', texto: '#1d2433', mut: '#5d6878', linha: '#d5dbe4', zebra: '#f4f6f9',
+  fora: '#b42318', foraFundo: '#fdecea', ok: '#23753a', okFundo: '#e4f4e6', laranja: '#c96a12' };
+const PARTES_REL = [['perfil', 'Perfil do produtor', 'notas e tecnologia'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['calibracoes', 'Calibrações', 'medições e resultado'],
+  ['observacoes', 'Observações', 'texto e local'], ['fotos', 'Fotos', 'das calibrações e observações']];
+const p2 = n => String(n).padStart(2, '0');
+const diaLocal = d => { const x = new Date(d); return isNaN(x) ? '' : x.getFullYear() + '-' + p2(x.getMonth() + 1) + '-' + p2(x.getDate()); };
+const diaBR = s => s ? s.split('-').reverse().join('/') : '';
+const diaDe = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? String(s) : diaLocal(s); // "2026-12-12" ou data completa
+const horaBR = d => { const x = new Date(d); return isNaN(x) ? '' : p2(x.getHours()) + 'h' + p2(x.getMinutes()); };
+const temCoord = r => r && r.lat !== '' && r.lat !== null && r.lat !== undefined && isFinite(Number(r.lat)) && isFinite(Number(r.lng));
+const tolTexto = t => String(t || '').replace(/≤\s*/, 'até ').replace(/≥\s*/, 'mín. ');
+const deBase64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+const tamanhoTxt = n => n > 1048576 ? (n / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+
+/** Tudo o que entra no relatório: registros do período, numerados em ordem (C1, C2… O1, O2…). */
+function dadosRelatorio(prodId, de, ate, fazId, v) {
+  const p = v.produtores.find(x => x.id === prodId);
+  const noPeriodo = r => { const d = diaLocal(r.data); return d && d >= de && d <= ate && (!fazId || r.fazenda_id === fazId); };
+  const ordem = (a, b) => new Date(a.data) - new Date(b.data);
+  const cals = v.calibracoes.filter(c => c.produtor_id === prodId && noPeriodo(c)).sort(ordem).map((c, i) => ({ ...c, rotulo: 'C' + (i + 1) }));
+  const obs = v.observacoes.filter(o => o.produtor_id === prodId && noPeriodo(o)).sort(ordem).map((o, i) => ({ ...o, rotulo: 'O' + (i + 1) }));
+  const fotosDe = (tipo, id) => v.fotos.filter(f => f.ref_tipo === tipo && f.ref_id === id).sort((a, b) => new Date(a.tirada_em) - new Date(b.tirada_em));
+  const perfil = v.perfis.filter(x => x.produtor_id === prodId && diaLocal(x.data) <= ate).sort((a, b) => new Date(b.data) - new Date(a.data))[0] || null;
+  const fazendas = fazendasDe(prodId, v).filter(f => !fazId || f.id === fazId);
+  const usadas = new Set([...cals, ...obs].map(r => r.fazenda_id).filter(Boolean));
+  const nFotos = cals.reduce((s, c) => s + fotosDe('calibracao', c.id).length, 0) + obs.reduce((s, o) => s + fotosDe('observacao', o.id).length, 0);
+  return { p, de, ate, fazId, cals, obs, fotosDe, perfil, fazendas, usadas, nFotos, v,
+    talhoesVisitados: new Set([...cals, ...obs].map(r => r.talhao_id).filter(Boolean)) };
+}
+
+/** Foto em tamanho bom para o PDF (até 1100 px). Usa a guardada no celular; se não tiver, a baixada; por último a miniatura. */
+async function fotoParaPdf(f, baixadas) {
+  let b64 = await idb.pegar('foto_' + f.id).catch(() => null);
+  if (b64 && typeof b64 === 'object') b64 = b64.b64;
+  const fonte = b64 || baixadas[f.id];
+  const url = fonte ? 'data:image/jpeg;base64,' + fonte : miniDe(f);
+  if (!url) return null;
+  try {
+    const img = await abrirImagem(await (await fetch(url)).blob());
+    const c = telaReduzida(img, 1100);
+    img.close?.();
+    const du = c.toDataURL('image/jpeg', 0.72);
+    return { bytes: deBase64(du.slice(du.indexOf(',') + 1)), w: c.width, h: c.height, miniatura: !fonte };
+  } catch (e) { console.warn(e); return null; }
+}
+async function prepararFotos(lista, aviso) {
+  const baixadas = {};
+  const faltam = [];
+  for (const f of lista) if (!f._pend && f.drive_id !== '' && !(await idb.pegar('foto_' + f.id).catch(() => null))) faltam.push(f.id);
+  if (faltam.length && navigator.onLine) {
+    for (let i = 0; i < faltam.length; i += 4) {
+      aviso('Baixando fotos do Drive… ' + Math.min(i + 4, faltam.length) + ' de ' + faltam.length);
+      try {
+        const r = await chamar('baixarFotos', { ids: faltam.slice(i, i + 4) });
+        (r.fotos || []).forEach(x => { if (x.foto_base64) { baixadas[x.id] = x.foto_base64; idb.guardar('foto_' + x.id, x.foto_base64).catch(() => { }); } });
+      } catch (e) { if (e.codigo === 'sem_rede') break; }
+    }
+  }
+  const prontas = {};
+  for (let i = 0; i < lista.length; i++) {
+    aviso('Preparando fotos… ' + (i + 1) + ' de ' + lista.length);
+    const x = await fotoParaPdf(lista[i], baixadas);
+    if (x) prontas[lista[i].id] = x;
+  }
+  return prontas;
+}
+async function logoParaPdf() {
+  const img = await abrirImagem(await (await fetch('img/logo-pipepro.png')).blob());
+  const c = document.createElement('canvas');
+  c.width = (img.width || img.naturalWidth) * 2; c.height = (img.height || img.naturalHeight) * 2;
+  const g = c.getContext('2d');
+  g.fillStyle = COR_PDF.navy; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const du = c.toDataURL('image/jpeg', 0.92);
+  return { bytes: deBase64(du.slice(du.indexOf(',') + 1)), w: c.width, h: c.height };
+}
+
+/** Mapa vetorial dos talhões no PDF, com os pontos da visita. Devolve a altura usada. */
+function mapaPdf(doc, x, y, w, hMax, talhoes, destaque, marcas) {
+  const geos = talhoes.map(t => { try { return { t, g: JSON.parse(contornoDe(t)) }; } catch (e) { return null; } }).filter(q => q && q.g && q.g.coordinates);
+  if (!geos.length) return 0;
+  const X = lon => (lon + 180) / 360;
+  const Y = lat => { const s = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+  const aneis = g => g.type === 'Polygon' ? g.coordinates : g.coordinates.flat();
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  geos.forEach(({ g }) => aneis(g).forEach(r => r.forEach(([lo, la]) => { const a = X(lo), b = Y(la); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); })));
+  const dx = Math.max(x1 - x0, 1e-9), dy = Math.max(y1 - y0, 1e-9), pad = 12;
+  const s = Math.min((w - 2 * pad) / dx, (hMax - 2 * pad) / dy);
+  const h = dy * s + 2 * pad, ox = x + (w - dx * s) / 2, oy = y + pad;
+  const P = ([lo, la]) => [ox + (X(lo) - x0) * s, oy + (Y(la) - y0) * s];
+  doc.retangulo(x, y, w, h, { preench: '#fbfcfa', borda: COR_PDF.linha });
+  geos.forEach(({ t, g }) => doc.poligono(aneis(g).map(r => r.map(P)), { preench: destaque.has(t.id) ? '#c4e89c' : '#edf1e8', borda: destaque.has(t.id) ? '#3f7d16' : '#8aa178', espessura: destaque.has(t.id) ? 0.8 : 0.4 }));
+  geos.forEach(({ t, g }) => {
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    aneis(g).forEach(r => r.forEach(c => { const [a, b] = P(c); a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }));
+    const nome = String(t.nome).slice(0, 18), neg = destaque.has(t.id);
+    const tam = Math.min(7.5, (a1 - a0) * 0.85 / Math.max(0.01, PipePdf.largura(nome, 1, neg)), (b1 - b0) * 0.5);
+    if (tam < 3.2) return;
+    const [cx, cy] = isFinite(Number(t.lng)) && Number(t.lng) ? P([Number(t.lng), Number(t.lat)]) : [(a0 + a1) / 2, (b0 + b1) / 2];
+    doc.texto(cx, cy + tam * 0.35, nome, { tam, negrito: neg, cor: neg ? COR_PDF.navy : '#5a6b4c', alinhar: 'centro' });
+  });
+  const usados = [];
+  marcas.forEach(m => {
+    let [cx, cy] = P([Number(m.lng), Number(m.lat)]);
+    if (cx < x + 4 || cx > x + w - 4 || cy < y + 4 || cy > y + h - 4) return; // fora do mapa (ex.: registrado na sede)
+    while (usados.some(([a, b]) => Math.hypot(a - cx, b - cy) < 12)) cx += 13;
+    usados.push([cx, cy]);
+    doc.circulo(cx, cy, 7, { preench: m.cor, borda: '#ffffff', espessura: 1.2 });
+    doc.texto(cx, cy + 2.4, m.rotulo, { tam: m.rotulo.length > 2 ? 5.6 : 6.5, negrito: true, cor: '#ffffff', alinhar: 'centro' });
+  });
+  // escala e norte
+  const yc = y0 + dy / 2, latc = Math.atan(Math.sinh(Math.PI * (1 - 2 * yc))) * 180 / Math.PI;
+  const mPorPt = 40075016.686 * Math.cos(latc * Math.PI / 180) / s;
+  const alvo = mPorPt * 70, pot = 10 ** Math.floor(Math.log10(alvo));
+  const passo = [1, 2, 5, 10].map(k => k * pot).filter(k => k <= alvo).pop() || pot;
+  const comp = passo / mPorPt, ex = x + 10, ey = y + h - 12;
+  doc.retangulo(ex - 4, ey - 12, comp + 8, 18, { preench: '#ffffff' });
+  doc.retangulo(ex, ey, comp, 3, { preench: COR_PDF.texto });
+  doc.texto(ex, ey - 3, passo >= 1000 ? fmtN(passo / 1000) + ' km' : fmtN(passo) + ' m', { tam: 6.5, cor: COR_PDF.texto });
+  const nx = x + w - 16, ny = y + 10;
+  doc.poligono([[[nx, ny], [nx + 5, ny + 13], [nx, ny + 10], [nx - 5, ny + 13]]], { preench: COR_PDF.texto });
+  doc.texto(nx, ny + 22, 'N', { tam: 7, negrito: true, alinhar: 'centro', cor: COR_PDF.texto });
+  return h;
+}
+
+/** Monta o PDF inteiro. R: dadosRelatorio; partes: o que entra; fotos: { id: {bytes,w,h} }. */
+function montarRelatorio(R, partes, fotos, logo, consideracoes) {
+  const u = sess.usuario, C = COR_PDF;
+  const doc = new PipePdf.Doc({ info: { titulo: 'Relatório de visita técnica · ' + R.p.nome, autor: u.nome || '' } });
+  const M = 40, LW = doc.W - 2 * M, TOPO = 80, FUNDO = doc.H - 52;
+  const logoImg = logo ? doc.jpeg(logo.bytes, logo.w, logo.h) : null;
+  const imgs = {};
+  let y = TOPO;
+  const cabecalho = () => {
+    doc.retangulo(0, 0, doc.W, 58, { preench: C.navy });
+    doc.retangulo(0, 58, doc.W, 3, { preench: C.verde });
+    if (logoImg) doc.imagem(logoImg, M, 14, 30 * logo.w / logo.h, 30);
+    else doc.texto(M, 36, 'pipePRO', { tam: 18, negrito: true, cor: '#ffffff' });
+    doc.texto(doc.W - M, 28, 'Relatório de visita técnica', { tam: 11, negrito: true, cor: '#ffffff', alinhar: 'dir' });
+    doc.texto(doc.W - M, 42, R.p.nome, { tam: 8.5, cor: '#b8c4d9', alinhar: 'dir' });
+    y = TOPO;
+  };
+  const precisa = h => { if (y + h > FUNDO) { doc.novaPagina(); cabecalho(); return true; } return false; };
+  const titulo = (txt, junto = 60) => {
+    precisa(34 + junto);
+    if (y > TOPO) y += 10;
+    doc.texto(M, y + 13, txt, { tam: 13, negrito: true, cor: C.navy });
+    doc.retangulo(M, y + 19, 28, 2.5, { preench: C.verde });
+    doc.linha(M + 30, y + 20.25, M + LW, y + 20.25, { cor: C.linha, espessura: 0.5 });
+    y += 32;
+  };
+  const texto = (txt, o = {}) => {
+    const tam = o.tam || 9.5, ent = tam * 1.4, x = o.x ?? M, larg = o.larg ?? LW;
+    PipePdf.quebrar(txt, larg, tam, o.negrito).forEach(l => { precisa(ent); doc.texto(x, y + tam, l, { ...o, tam }); y += ent; });
+  };
+  const selo = (x, yy, rot, cor) => { doc.circulo(x + 9, yy + 9, 9, { preench: cor }); doc.texto(x + 9, yy + 12, rot, { tam: rot.length > 2 ? 6.5 : 7.5, negrito: true, cor: '#ffffff', alinhar: 'centro' }); };
+  const etiqueta = (xDir, yy, txt, cor, fundo) => {
+    const w = PipePdf.largura(txt, 8, true) + 14;
+    doc.retangulo(xDir - w, yy, w, 15, { preench: fundo, raio: 7.5 });
+    doc.texto(xDir - w / 2, yy + 10.6, txt, { tam: 8, negrito: true, cor, alinhar: 'centro' });
+  };
+  const RES = { aprovado: ['Aprovado', C.ok, C.okFundo], ajustar: ['Ajustar', C.fora, C.foraFundo], registrado: ['Registrado', C.mut, C.zebra] };
+  const tabela = (cols, linhas) => {
+    const tam = 8.5, ent = 11;
+    const cab = () => {
+      doc.retangulo(M, y, LW, 18, { preench: C.navy });
+      let x = M;
+      cols.forEach(c => { doc.texto(c.al === 'dir' ? x + c.w - 6 : x + 6, y + 12, c.t, { tam: 7.8, negrito: true, cor: '#ffffff', alinhar: c.al === 'dir' ? 'dir' : 'esq' }); x += c.w; });
+      y += 18;
+    };
+    precisa(18 + 20);
+    cab();
+    linhas.forEach((ln, i) => {
+      const quebras = ln.cels.map((t, j) => PipePdf.quebrar(t, cols[j].w - 12, tam, j === 0));
+      const h = Math.max(...quebras.map(q => q.length)) * ent + 8;
+      if (precisa(h)) cab();
+      doc.retangulo(M, y, LW, h, { preench: ln.fundo || (i % 2 ? C.zebra : '#ffffff') });
+      let x = M;
+      quebras.forEach((q, j) => {
+        const c = cols[j];
+        q.forEach((l, k) => doc.texto(c.al === 'dir' ? x + c.w - 6 : x + 6, y + 4 + tam + k * ent, l, { tam, negrito: j === 0 || (ln.forte && ln.forte.includes(j)), cor: (ln.cores && ln.cores[j]) || C.texto, alinhar: c.al === 'dir' ? 'dir' : 'esq' }));
+        x += c.w;
+      });
+      y += h;
+    });
+    doc.linha(M, y, M + LW, y, { cor: C.linha });
+    y += 8;
+  };
+  const gradeFotos = lista => {
+    const prontas = lista.filter(f => fotos[f.id]);
+    if (!prontas.length) return;
+    const gap = 12, cw = (LW - gap) / 2;
+    for (let i = 0; i < prontas.length; i += 2) {
+      const par = prontas.slice(i, i + 2).map(f => { const im = fotos[f.id]; const hh = Math.min(im.miniatura ? 120 : 190, cw * im.h / im.w); return { f, im, hh, ww: hh * im.w / im.h }; });
+      const alt = Math.max(...par.map(q => q.hh)) + 16;
+      precisa(alt + 4);
+      par.forEach((q, j) => {
+        const cx = M + j * (cw + gap);
+        if (!imgs[q.f.id]) imgs[q.f.id] = doc.jpeg(q.im.bytes, q.im.w, q.im.h);
+        doc.retangulo(cx, y, cw, q.hh, { preench: '#eef1f5' });
+        doc.imagem(imgs[q.f.id], cx + (cw - q.ww) / 2, y, q.ww, q.hh);
+        const leg = [dataBR(q.f.tirada_em) + ' ' + horaBR(q.f.tirada_em), q.f.legenda, q.im.miniatura ? 'cópia reduzida: original no Drive' : ''].filter(Boolean).join(' · ');
+        doc.texto(cx, y + q.hh + 10, PipePdf.quebrar(leg, cw, 7)[0] || '', { tam: 7, cor: C.mut });
+      });
+      y += alt + 6;
+    }
+  };
+  const v = R.v;
+  const nomeFaz = id => v.fazendas.find(f => f.id === id)?.nome || '';
+  const nomeTal = id => { const t = v.talhoes.find(x => x.id === id); return t ? nomeTalhao(t) : ''; };
+  const onde = r => [nomeFaz(r.fazenda_id), nomeTal(r.talhao_id)].filter(Boolean).join(' · ');
+  const coord = r => temCoord(r) ? fmtCoord({ lat: Number(r.lat), lng: Number(r.lng) }) + (r.precisao_m ? ' (±' + r.precisao_m + ' m)' : '') : '';
+
+  // ---- página 1: identificação
+  cabecalho();
+  doc.texto(M, y + 18, R.p.nome, { tam: 20, negrito: true, cor: C.navy });
+  y += 26;
+  const sub = [[R.p.municipio, R.p.uf].filter(Boolean).join(' / '), R.p.cpf_cnpj ? 'CPF/CNPJ ' + R.p.cpf_cnpj : ''].filter(Boolean).join(' · ');
+  if (sub) { doc.texto(M, y + 10, sub, { tam: 9.5, cor: C.mut }); y += 16; }
+  y += 8;
+  const periodo = R.de === R.ate ? diaBR(R.de) : diaBR(R.de) + ' a ' + diaBR(R.ate);
+  const fazTxt = R.fazId ? nomeFaz(R.fazId) : (R.usadas.size ? [...R.usadas].map(nomeFaz).filter(Boolean).join(', ') : R.fazendas.map(f => f.nome).join(', '));
+  const info = [['Período da visita', periodo], ['Fazenda', fazTxt || '–'], ['Agrônomo responsável', (u.nome || u.email) + (u.crea ? ' · CREA ' + u.crea : '')], ['Emitido em', dataBR(new Date()) + ' às ' + horaBR(new Date())]];
+  const colW = (LW - 24) / 2;
+  const linhasInfo = [info.slice(0, 2), info.slice(2)];
+  const altInfo = 2 * 38 + 14;
+  doc.retangulo(M, y, LW, altInfo, { preench: C.zebra, raio: 8 });
+  linhasInfo.forEach((ln, i) => ln.forEach(([k, val], j) => {
+    const x = M + 12 + j * (colW + 0) + (j ? 0 : 0), yy = y + 10 + i * 38;
+    doc.texto(x, yy + 8, k.toUpperCase(), { tam: 6.8, negrito: true, cor: C.mut });
+    doc.texto(x, yy + 22, PipePdf.quebrar(val, colW - 8, 9.5, true)[0], { tam: 9.5, negrito: true, cor: C.texto });
+  }));
+  y += altInfo + 14;
+
+  // resumo em números
+  const aprov = R.cals.filter(c => c.resultado === 'aprovado').length, ajus = R.cals.filter(c => c.resultado === 'ajustar').length;
+  const caixas = [
+    ['Calibrações', R.cals.length, R.cals.length ? [aprov ? aprov + ' aprovada' + (aprov > 1 ? 's' : '') : '', ajus ? ajus + ' a ajustar' : ''].filter(Boolean).join(' · ') || 'registradas' : 'nenhuma no período'],
+    ['Observações', R.obs.length, R.obs.length ? [...new Set(R.obs.map(o => o.categoria || 'Geral'))].slice(0, 3).join(', ') : 'nenhuma no período'],
+    ['Fotos', R.nFotos, R.nFotos ? 'neste relatório' : 'sem fotos'],
+    ['Talhões visitados', R.talhoesVisitados.size, R.talhoesVisitados.size ? [...R.talhoesVisitados].map(nomeTal).filter(Boolean).slice(0, 4).join(', ') : 'sem talhão marcado']
+  ];
+  const bw = (LW - 3 * 8) / 4;
+  caixas.forEach(([k, n, s], i) => {
+    const x = M + i * (bw + 8);
+    doc.retangulo(x, y, bw, 58, { borda: C.linha, raio: 8, preench: '#ffffff' });
+    doc.retangulo(x, y + 8, 3, 42, { preench: i === 0 && ajus ? C.fora : C.verde });
+    doc.texto(x + 12, y + 15, k.toUpperCase(), { tam: 6.6, negrito: true, cor: C.mut });
+    doc.texto(x + 12, y + 37, String(n), { tam: 19, negrito: true, cor: C.navy });
+    doc.texto(x + 12, y + 50, PipePdf.quebrar(s, bw - 18, 7)[0] || '', { tam: 7, cor: C.mut });
+  });
+  y += 70;
+
+  // perfil
+  if (partes.perfil && R.perfil) {
+    const pf = R.perfil, r = pf.respostas || {};
+    titulo('Perfil do produtor', 80);
+    const nw = (LW - 12) / 2;
+    [['Tecnologia embarcada', pf.nota_tecnologia, pf.nivel_tecnologia], ['Potencial', pf.nota_potencial, pf.classe_potencial]].forEach(([k, n, f], i) => {
+      const x = M + i * (nw + 12), nota = Math.max(0, Math.min(100, Number(n) || 0));
+      doc.retangulo(x, y, nw, 54, { preench: C.zebra, raio: 8 });
+      doc.texto(x + 12, y + 16, k.toUpperCase(), { tam: 6.8, negrito: true, cor: C.mut });
+      doc.texto(x + 12, y + 38, String(n ?? '–'), { tam: 18, negrito: true, cor: C.navy });
+      doc.texto(x + 14 + PipePdf.largura(String(n ?? '–'), 18, true), y + 38, '/100  ' + (f || ''), { tam: 9, negrito: true, cor: C.verdeEsc });
+      doc.retangulo(x + 12, y + 44, nw - 24, 4, { preench: '#dde3ea', raio: 2 });
+      if (nota) doc.retangulo(x + 12, y + 44, (nw - 24) * nota / 100, 4, { preench: C.verdeEsc, raio: 2 });
+    });
+    y += 64;
+    const fr = r.frota || {};
+    const linhas = [['Culturas', (r.culturas || []).join(', ')], ['Frota', FROTA.filter(([k]) => fr[k] > 0).map(([k, nome]) => fr[k] + ' ' + nome.toLowerCase()).join(', ')],
+      ['Piloto automático', PILOTO_TXT[r.piloto] ? [PILOTO_TXT[r.piloto], r.piloto_marca, r.sinal].filter(Boolean).join(' · ') : ''],
+      ['Tecnologias', TEC.filter(([k]) => r[k]).map(([, nome]) => nome.toLowerCase()).join(', ')]].filter(([, x]) => x);
+    linhas.forEach(([k, x]) => { precisa(14); doc.texto(M, y + 9.5, k + ':', { tam: 9, negrito: true, cor: C.texto }); const ini = y; texto(x, { x: M + 100, larg: LW - 100, tam: 9 }); y = Math.max(y, ini + 13); });
+    texto('Avaliação de ' + dataBR(pf.data) + '.', { tam: 7.5, cor: C.mut });
+  }
+
+  // mapa
+  if (partes.mapa) {
+    const destaque = R.talhoesVisitados;
+    const marcas = [...(partes.calibracoes ? R.cals : []), ...(partes.observacoes ? R.obs : [])].filter(temCoord)
+      .map(r => ({ lat: r.lat, lng: r.lng, rotulo: r.rotulo, cor: r.rotulo[0] === 'C' ? C.azul : C.laranja }));
+    const fazMapa = R.fazendas.filter(f => (!R.usadas.size || R.usadas.has(f.id) || R.fazId) && v.talhoes.some(t => t.fazenda_id === f.id));
+    fazMapa.forEach(f => {
+      const ts = v.talhoes.filter(t => t.fazenda_id === f.id);
+      titulo('Mapa · ' + f.nome, 230);
+      const h = mapaPdf(doc, M, y, LW, Math.min(380, FUNDO - y - 30), ts, destaque, marcas);
+      y += h + 8;
+      const area = ts.reduce((s, t) => s + (Number(t.area_ha) || 0), 0);
+      const leg = ts.length + (ts.length === 1 ? ' talhão' : ' talhões') + ' · ' + ha(area) + (destaque.size ? ' · em verde, os talhões com registro na visita' : '');
+      doc.texto(M, y + 8, leg, { tam: 7.8, cor: C.mut });
+      let lx = M + LW;
+      [['Observação', C.laranja], ['Calibração', C.azul]].forEach(([k, c]) => {
+        if (!marcas.some(m => m.cor === c)) return;
+        const w = PipePdf.largura(k, 7.8) + 16;
+        lx -= w;
+        doc.circulo(lx + 4, y + 5.5, 4, { preench: c });
+        doc.texto(lx + 11, y + 8, k, { tam: 7.8, cor: C.mut });
+        lx -= 8;
+      });
+      y += 18;
+    });
+  }
+
+  // calibrações
+  if (partes.calibracoes && R.cals.length) {
+    titulo('Calibrações', 90);
+    R.cals.forEach((c, i) => {
+      const e = v.equipamentos.find(x => x.id === c.equipamento_id);
+      precisa(120); // título, máquina e o começo da tabela ficam juntos
+      if (i) { y += 6; doc.linha(M, y, M + LW, y, { cor: C.linha, tracejado: [2, 2] }); y += 10; }
+      selo(M, y, c.rotulo, C.azul);
+      doc.texto(M + 26, y + 12.5, nomeTipoCal(c.tipo) + ' · ' + (e?.apelido || 'Máquina'), { tam: 11, negrito: true, cor: C.navy });
+      const [rt, rc, rf] = RES[c.resultado] || RES.registrado;
+      etiqueta(M + LW, y + 1.5, rt, rc, rf);
+      y += 22;
+      const meta = [dataBR(c.data) + ' ' + horaBR(c.data), onde(c), e ? resumoEq(e) : '', coord(c)].filter(Boolean).join(' · ');
+      texto(meta, { tam: 8, cor: C.mut, x: M + 26, larg: LW - 26 });
+      y += 4;
+      if (c.medicoes?.length) {
+        const marca = e?.marca_piloto;
+        tabela([{ t: 'Item', w: 165 }, { t: 'Alvo', w: 62, al: 'dir' }, { t: 'Antes', w: 62, al: 'dir' }, { t: 'Depois', w: 62, al: 'dir' }, { t: 'Tolerância', w: 92 }, { t: 'Situação', w: 72 }],
+          c.medicoes.map(m => ({
+            cels: [m.nome || nomeNoMonitor(marca, [m.parametro, m.parametro]), m.alvo !== '' && m.alvo !== undefined ? comUn(m.alvo, m.unidade) : '–', m.antes === '' ? '–' : comUn(m.antes, m.unidade),
+              m.depois === '' ? '–' : comUn(m.depois, m.unidade), tolTexto(m.tolerancia) || 'só registro', ok3(m.ok)],
+            fundo: okDe(m.ok) === false ? C.foraFundo : '', cores: [null, null, null, null, null, corOk(m.ok)], forte: [5]
+          })));
+      }
+      if (c.passadas?.length) {
+        const ds = c.passadas.map(x => Math.abs(Number(x.desvio_cm) || 0));
+        tabela([{ t: 'Passada', w: 90 }, { t: 'Planejado', w: 105, al: 'dir' }, { t: 'Medido', w: 105, al: 'dir' }, { t: 'Desvio', w: 105, al: 'dir' }, { t: 'Situação', w: 110 }],
+          c.passadas.map(x => ({ cels: [String(x.passada_n), comUn(x.planejado_cm, 'cm'), comUn(x.medido_cm, 'cm'), (Number(x.desvio_cm) > 0 ? '+' : '') + comUn(x.desvio_cm, 'cm'), ok3(x.ok)],
+            fundo: okDe(x.ok) === false ? C.foraFundo : '', cores: [null, null, null, null, corOk(x.ok)], forte: [4] })));
+        texto('Maior desvio: ' + comUn(Math.max(...ds), 'cm') + ' · desvio médio: ' + comUn(ds.reduce((a, b) => a + b, 0) / ds.length, 'cm') + ' · tolerância ± ' + comUn(cfg.tol_passe_a_passe_cm, 'cm'), { tam: 8, cor: C.mut });
+        y += 4;
+      }
+      if (c.obs) { texto('Observação: ' + c.obs, { tam: 9 }); y += 4; }
+      if (partes.fotos) gradeFotos(R.fotosDe('calibracao', c.id));
+    });
+  }
+
+  // observações
+  if (partes.observacoes && R.obs.length) {
+    titulo('Observações', 70);
+    R.obs.forEach((o, i) => {
+      precisa(50);
+      if (i) { y += 4; doc.linha(M, y, M + LW, y, { cor: C.linha, tracejado: [2, 2] }); y += 10; }
+      selo(M, y, o.rotulo, C.laranja);
+      doc.texto(M + 26, y + 12.5, o.categoria || 'Geral', { tam: 11, negrito: true, cor: C.navy });
+      doc.texto(M + LW, y + 12.5, dataBR(o.data) + ' ' + horaBR(o.data), { tam: 8, cor: C.mut, alinhar: 'dir' });
+      y += 20;
+      const meta = [onde(o), coord(o)].filter(Boolean).join(' · ');
+      if (meta) texto(meta, { tam: 8, cor: C.mut, x: M + 26, larg: LW - 26 });
+      y += 2;
+      texto(o.texto, { tam: 9.5, x: M + 26, larg: LW - 26 });
+      y += 6;
+      if (partes.fotos) gradeFotos(R.fotosDe('observacao', o.id));
+    });
+  }
+
+  // considerações finais e assinatura
+  if (consideracoes) { titulo('Considerações finais', 40); texto(consideracoes, { tam: 10 }); }
+  precisa(96);
+  y = Math.max(y + 40, Math.min(FUNDO - 56, y + 60));
+  const cx = M + LW / 2;
+  doc.linha(cx - 120, y, cx + 120, y, { cor: C.texto, espessura: 0.6 });
+  doc.texto(cx, y + 14, u.nome || u.email, { tam: 10, negrito: true, alinhar: 'centro' });
+  doc.texto(cx, y + 27, 'Engenheiro(a) agrônomo(a)' + (u.crea ? ' · CREA ' + u.crea : ''), { tam: 8.5, cor: C.mut, alinhar: 'centro' });
+
+  // rodapé com número das páginas
+  const n = doc.paginas.length;
+  for (let i = 1; i <= n; i++) {
+    doc.irPara(i);
+    doc.linha(M, doc.H - 34, M + LW, doc.H - 34, { cor: C.linha });
+    doc.texto(M, doc.H - 22, 'pipePRO · relatório gerado no app em ' + dataBR(new Date()), { tam: 7.2, cor: C.mut });
+    doc.texto(M + LW, doc.H - 22, 'Página ' + i + ' de ' + n, { tam: 7.2, cor: C.mut, alinhar: 'dir' });
+  }
+  return doc;
+}
+const okDe = ok => ok === true || String(ok).toLowerCase() === 'true' ? true : ok === false || String(ok).toLowerCase() === 'false' ? false : null;
+const ok3 = ok => okDe(ok) === true ? 'Dentro' : okDe(ok) === false ? 'Fora' : '–';
+const corOk = ok => okDe(ok) === true ? COR_PDF.ok : okDe(ok) === false ? COR_PDF.fora : COR_PDF.mut;
+
+// ---- tela do relatório
+const PERIODOS = [['hoje', 'Hoje', 0], ['7', 'Últimos 7 dias', 6], ['30', 'Últimos 30 dias', 29], ['datas', 'Escolher datas', null]];
+let relPronto = null;
+$('rel-periodos').innerHTML = PERIODOS.map(([v, n]) => `<label><input type="radio" name="rel-per" value="${v}"><span>${esc(n)}</span></label>`).join('');
+$('rel-partes').innerHTML = PARTES_REL.map(([k, n, d]) => `<label><input type="checkbox" value="${k}" checked><span><b>${esc(n)}</b><em>${esc(d)}</em></span></label>`).join('');
+function periodoRel() {
+  const per = document.querySelector('input[name=rel-per]:checked')?.value || 'hoje';
+  if (per === 'datas') { const de = $('rel-de').value, ate = $('rel-ate').value || de; return de <= ate ? [de, ate] : [ate, de]; }
+  const dias = PERIODOS.find(x => x[0] === per)[2];
+  const hoje = new Date();
+  return [diaLocal(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - dias)), diaLocal(hoje)];
+}
+const partesRel = () => Object.fromEntries([...document.querySelectorAll('#rel-partes input')].map(i => [i.value, i.checked]));
+function contarRel() {
+  const [de, ate] = periodoRel();
+  $('rel-datas').hidden = document.querySelector('input[name=rel-per]:checked')?.value !== 'datas';
+  if (!de) { $('rel-conta').textContent = 'Escolha as datas.'; return null; }
+  const R = dadosRelatorio(prodAtual, de, ate, $('rel-faz').value, visao());
+  const pl = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
+  $('rel-conta').innerHTML = `<b>${diaBR(de)}${de !== ate ? ' a ' + diaBR(ate) : ''}:</b> ${esc([pl(R.cals.length, 'calibração', 'calibrações'), pl(R.obs.length, 'observação', 'observações'), pl(R.nFotos, 'foto', 'fotos')].join(' · '))}`;
+  const pend = [...R.cals, ...R.obs].some(r => r._pend);
+  $('rel-pend').hidden = !pend;
+  document.querySelector('#rel-partes input[value=perfil]').closest('label').hidden = !R.perfil;
+  document.querySelector('#rel-partes input[value=mapa]').closest('label').hidden = !talhoesDe(prodAtual, R.v).length;
+  return R;
+}
+function desenharRelatorios() {
+  const v = visao();
+  const rs = v.relatorios.filter(r => r.produtor_id === prodAtual).sort((a, b) => new Date(b.data) - new Date(a.data));
+  $('rel-lista').innerHTML = rs.map(r => {
+    const de = diaDe(r.periodo_de), ate = diaDe(r.periodo_ate) || de;
+    const per = de === ate ? diaBR(de) : diaBR(de) + ' a ' + diaBR(ate);
+    const acao = r.pdf_url ? `<a class="btn-s mini" href="${esc(r.pdf_url)}" target="_blank" rel="noopener">Abrir no Drive</a>` : `<button type="button" class="btn-s mini" data-rel-local="${esc(r.id)}">Abrir</button>`;
+    return `<li><div class="lin"><b>Visita de ${esc(per)}</b>${r._pend ? pill(true) : ''}</div>
+      <small>Gerado em ${esc(dataBR(r.data))} · ${esc([r.n_calibracoes ? r.n_calibracoes + ' cal.' : '', r.n_observacoes ? r.n_observacoes + ' obs.' : '', r.n_fotos ? r.n_fotos + ' fotos' : ''].filter(Boolean).join(' · ') || 'sem registros')}${r.tamanho_bytes ? ' · ' + tamanhoTxt(Number(r.tamanho_bytes)) : ''}</small>
+      <div class="rel-acoes">${acao}</div></li>`;
+  }).join('');
+  $('rel-ant').hidden = !rs.length;
+}
+function abrirRelatorio() {
+  const v = visao();
+  const p = v.produtores.find(x => x.id === prodAtual);
+  if (!p) return;
+  $('rel-quem').textContent = p.nome;
+  $('msg-rel').textContent = '';
+  $('rel-texto').value = '';
+  const faz = fazendasDe(prodAtual, v);
+  $('rel-faz').innerHTML = (faz.length > 1 ? '<option value="">Todas as fazendas</option>' : '') + faz.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('');
+  $('rel-faz-caixa').hidden = faz.length < 2;
+  if (faz.length < 2) $('rel-faz').innerHTML = '<option value="">Todas</option>';
+  document.querySelectorAll('#rel-partes input').forEach(i => { i.checked = true; });
+  $('rel-de').value = $('rel-ate').value = diaLocal(new Date());
+  // começa no menor período que tem registro
+  let escolhido = 'hoje';
+  for (const [k] of PERIODOS.slice(0, 3)) {
+    document.querySelector(`input[name=rel-per][value="${k}"]`).checked = true;
+    const R = contarRel();
+    if (R && (R.cals.length || R.obs.length)) { escolhido = k; break; }
+  }
+  document.querySelector(`input[name=rel-per][value="${escolhido}"]`).checked = true;
+  contarRel();
+  desenharRelatorios();
+  history.pushState({ tela: 'tela-rel' }, '');
+  mostrar('tela-rel');
+  scrollTo(0, 0);
+}
+$('pr-relatorio').addEventListener('click', abrirRelatorio);
+$('f-rel').addEventListener('change', contarRel);
+$('f-rel').addEventListener('input', e => { if (e.target.type === 'date') contarRel(); });
+
+$('f-rel').addEventListener('submit', async e => {
+  e.preventDefault();
+  const R = contarRel(), msg = $('msg-rel');
+  if (!R) return;
+  const partes = partesRel();
+  if (!R.cals.length && !R.obs.length && !$('rel-texto').value.trim() && !(partes.perfil && R.perfil)) {
+    msg.textContent = 'Não há calibrações nem observações neste período. Escolha outro período ou escreva as considerações finais.';
+    return;
+  }
+  const botao = $('rel-gerar');
+  botao.disabled = true;
+  msg.classList.add('ok');
+  const aviso = t => { msg.textContent = t; };
+  try {
+    aviso('Montando o relatório…');
+    const lista = partes.fotos ? [...(partes.calibracoes ? R.cals.flatMap(c => R.fotosDe('calibracao', c.id)) : []), ...(partes.observacoes ? R.obs.flatMap(o => R.fotosDe('observacao', o.id)) : [])] : [];
+    const fotos = lista.length ? await prepararFotos(lista, aviso) : {};
+    const logo = await logoParaPdf().catch(() => null);
+    aviso('Gerando o PDF…');
+    const doc = montarRelatorio(R, partes, fotos, logo, $('rel-texto').value.trim());
+    const bytes = await doc.gerar();
+    const id = uuid();
+    const nome = ('Relatório ' + R.p.nome + ' ' + R.de + (R.ate !== R.de ? ' a ' + R.ate : '')).replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) + '.pdf';
+    relPronto = { file: new File([bytes], nome, { type: 'application/pdf' }), paginas: doc.paginas.length };
+    let guardou = true;
+    try { await idb.guardar('pdf_' + id, paraBase64(bytes)); } catch (x) { guardou = false; }
+    if (guardou) {
+      enfileirar('salvarRelatorio', { id, produtor_id: R.p.id, data: new Date().toISOString(), periodo_de: R.de, periodo_ate: R.ate, fazenda_id: R.fazId || '',
+        titulo: nome.replace(/\.pdf$/, ''), nome_arquivo: nome, n_calibracoes: partes.calibracoes ? R.cals.length : 0, n_observacoes: partes.observacoes ? R.obs.length : 0,
+        n_fotos: Object.keys(fotos).length, n_paginas: doc.paginas.length, tamanho_bytes: bytes.length, pdf_ref: true });
+    }
+    msg.textContent = '';
+    mostrarRelPronto(guardou);
+    desenharRelatorios();
+  } catch (x) {
+    console.error(x);
+    msg.classList.remove('ok');
+    msg.textContent = 'Não consegui gerar o PDF: ' + (x.message || x);
+  } finally {
+    botao.disabled = false;
+    if (!$('msg-rel').textContent) msg.classList.remove('ok');
+  }
+});
+function mostrarRelPronto(guardou) {
+  const f = relPronto.file;
+  $('relp-nome').textContent = f.name;
+  $('relp-info').textContent = relPronto.paginas + (relPronto.paginas === 1 ? ' página' : ' páginas') + ' · ' + tamanhoTxt(f.size);
+  $('relp-drive').textContent = guardou
+    ? (navigator.onLine ? 'Enviando para o Drive do produtor (pasta Relatórios)…' : 'Sem sinal agora: vai para o Drive do produtor (pasta Relatórios) quando o celular conectar.')
+    : 'Não coube na memória do celular para enviar ao Drive depois. Compartilhe ou salve agora.';
+  const pode = !!(navigator.canShare && navigator.canShare({ files: [f] }));
+  $('relp-compartilhar').hidden = !pode;
+  if (relPronto.url) URL.revokeObjectURL(relPronto.url);
+  relPronto.url = URL.createObjectURL(f);
+  $('relp-abrir').href = relPronto.url;
+  $('relp-abrir').download = f.name;
+  $('dlg-rel').showModal();
+}
+$('relp-compartilhar').addEventListener('click', async () => {
+  try { await navigator.share({ files: [relPronto.file], title: relPronto.file.name.replace(/\.pdf$/, '') }); }
+  catch (e) { if (e.name !== 'AbortError') alert?.('Não consegui abrir o compartilhamento: ' + e.message); }
+});
+$('relp-fechar').addEventListener('click', () => $('dlg-rel').close());
+$('rel-lista').addEventListener('click', async e => {
+  const b = e.target.closest('[data-rel-local]');
+  if (!b) return;
+  const r = visao().relatorios.find(x => x.id === b.dataset.relLocal);
+  const b64 = await idb.pegar('pdf_' + b.dataset.relLocal).catch(() => null);
+  if (!r || !b64) { alert?.('O arquivo já foi enviado ao Drive. Sincronize para ver o link.'); return; }
+  relPronto = { file: new File([deBase64(b64)], r.nome_arquivo || 'Relatório.pdf', { type: 'application/pdf' }), paginas: r.n_paginas || 0 };
+  mostrarRelPronto(true);
 });
 
 // ---------- máquinas e calibrações ----------

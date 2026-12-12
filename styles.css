@@ -259,3 +259,19 @@ dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-fil
 .mapa .eu circle{fill:#2d6cf0;stroke:#fff;stroke-width:calc(var(--f) * .12)}
 .onde{width:100%;min-height:44px;border-radius:14px;margin:0 0 10px;font-weight:700}
 #tela-produtor .msg.ok{color:var(--g)}
+
+/* relatório PDF */
+.barra-bts{display:flex;gap:8px;flex:none}
+.sair.pdf{background:var(--g);color:#031230;border-color:var(--g);font-weight:700}
+.rel-conta{margin:14px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);font-size:15px;color:var(--ink)}
+.rel-conta b{color:var(--g)}
+#rel-ant{margin-top:26px}
+.lista.rels li{cursor:default}
+.rel-acoes{margin-top:8px}
+.btn-s.mini{display:inline-grid;place-items:center;min-height:40px;padding:0 14px;border-radius:12px;font-size:14px;font-weight:700;text-decoration:none}
+.rel-arq{margin:10px 0 4px;padding:12px 14px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
+.rel-arq b{display:block;overflow-wrap:anywhere}
+.rel-arq small{color:var(--mut)}
+.acoes.col{flex-direction:column}
+.acoes.col>*{flex:none;height:50px;border-radius:14px;font-weight:700;font-size:17px;display:grid;place-items:center;text-decoration:none}
+.acoes.col>[hidden]{display:none}

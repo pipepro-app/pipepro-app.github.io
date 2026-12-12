@@ -11,7 +11,7 @@
 <link rel="preload" as="image" href="img/fundo-login.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.5.0">
+<link rel="stylesheet" href="styles.css?v=0.6.0">
 </head>
 <body>
 
@@ -117,7 +117,7 @@
   </div>
   <div class="barra-tit">
    <div><b id="pr-nome"></b><span id="pr-sub"></span></div>
-   <button type="button" class="sair" id="pr-editar">Editar</button>
+   <div class="barra-bts"><button type="button" class="sair pdf" id="pr-relatorio">Relatório</button><button type="button" class="sair" id="pr-editar">Editar</button></div>
   </div>
  </header>
  <div class="faixa"></div>
@@ -352,6 +352,60 @@
  </form>
 </section>
 
+<!-- Relatório da visita (PDF) -->
+<section id="tela-rel" class="tela" hidden>
+ <header class="barra">
+  <div class="barra-top">
+   <button type="button" class="voltar" data-voltar>‹ Voltar</button>
+   <span class="rede" data-rede>online</span>
+  </div>
+  <div class="barra-tit"><div><b>Relatório da visita</b><span id="rel-quem"></span></div></div>
+ </header>
+ <div class="faixa"></div>
+ <form id="f-rel" class="corpo ficha" novalidate>
+  <fieldset>
+   <legend><span>1</span> Período</legend>
+   <div class="chips" id="rel-periodos" role="radiogroup" aria-label="Período"></div>
+   <div class="dupla2" id="rel-datas" hidden>
+    <div><label for="rel-de">De</label><input type="date" id="rel-de"></div>
+    <div><label for="rel-ate">Até</label><input type="date" id="rel-ate"></div>
+   </div>
+   <div id="rel-faz-caixa"><label for="rel-faz">Fazenda</label><select id="rel-faz"></select></div>
+   <p class="rel-conta" id="rel-conta" aria-live="polite"></p>
+   <p class="nota" id="rel-pend" hidden>Há registros esperando sinal: eles entram no PDF normalmente.</p>
+  </fieldset>
+  <fieldset>
+   <legend><span>2</span> O que entra</legend>
+   <div class="checks" id="rel-partes"></div>
+  </fieldset>
+  <fieldset>
+   <legend><span>3</span> Considerações finais</legend>
+   <textarea id="rel-texto" rows="5" maxlength="5000" placeholder="Resumo da visita, recomendações e próximos passos"></textarea>
+  </fieldset>
+  <div class="placar">
+   <p class="msg" id="msg-rel" role="alert"></p>
+   <button type="submit" class="btn-g grande" id="rel-gerar">Gerar PDF</button>
+  </div>
+  <div id="rel-ant" hidden>
+   <div class="cab-lista"><h2>Relatórios anteriores</h2></div>
+   <ul class="lista rels" id="rel-lista"></ul>
+  </div>
+ </form>
+</section>
+
+<dialog id="dlg-rel" aria-labelledby="relp-tit">
+ <div class="form-dlg">
+  <h2 id="relp-tit">Relatório pronto</h2>
+  <div class="rel-arq"><b id="relp-nome"></b><small id="relp-info"></small></div>
+  <p class="nota" id="relp-drive"></p>
+  <div class="acoes col">
+   <button type="button" class="btn-g" id="relp-compartilhar">Compartilhar (WhatsApp, e-mail…)</button>
+   <a class="btn-s" id="relp-abrir" target="_blank" rel="noopener">Abrir / salvar no celular</a>
+   <button type="button" class="btn-s" id="relp-fechar">Fechar</button>
+  </div>
+ </div>
+</dialog>
+
 <!-- Foto ampliada -->
 <dialog id="dlg-foto" class="dlg-foto" aria-label="Foto">
  <figure><img id="foto-img" alt="Foto"><figcaption id="foto-leg"></figcaption></figure>
@@ -405,7 +459,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.5.0"></script>
-<script src="app.js?v=0.5.0"></script>
+<script src="shp.js?v=0.6.0"></script>
+<script src="pdf.js?v=0.6.0"></script>
+<script src="app.js?v=0.6.0"></script>
 </body>
 </html>
