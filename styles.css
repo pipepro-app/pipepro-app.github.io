@@ -159,3 +159,28 @@ dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-fil
 .ficha{padding-bottom:0}
 @media(min-width:560px){.grade4,.niveis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* propriedade e mapa */
+.seg{display:flex;gap:8px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+.seg button{flex:none;min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line2);background:var(--bg2);color:var(--ink);font-weight:600}
+.seg button[aria-pressed=true]{background:var(--grad);border-color:transparent;color:#031230}
+.mapa{position:relative;width:100%;aspect-ratio:4/3;max-height:62vh;border-radius:16px;overflow:hidden;background:#061a4a;border:1px solid var(--line);margin:0 0 10px}
+.mapa svg{display:block;width:100%;height:100%;touch-action:manipulation}
+.mapa .talh path{fill:#8fdd3c2e;stroke:#b4ec45;stroke-width:calc(var(--f) * .1);fill-rule:evenodd;stroke-linejoin:round;cursor:pointer;vector-effect:none}
+.mapa .talh path.sel{fill:#8fdd3c80;stroke:#fff;stroke-width:calc(var(--f) * .18)}
+.mapa .rot text{font:700 var(--f) Barlow,system-ui,sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:#020b26cc;stroke-width:calc(var(--f) * .22);pointer-events:none}
+.mapa .rot text.sel{fill:#d9ff8a}
+.mapa .credito{position:absolute;right:6px;bottom:4px;font-size:10px;color:#ffffffc0;background:#020b2699;padding:1px 6px;border-radius:6px}
+.resumo{margin:4px 0 10px}
+.resumo small{color:var(--mut)}
+.resumo a{color:var(--g)}
+.lista.talhoes{gap:6px;margin-top:6px}
+.lista.talhoes li{padding:10px 12px;cursor:pointer}
+.lista.talhoes li.sel{border-color:var(--g);box-shadow:inset 0 0 0 1px var(--g)}
+.lista.talhoes li.mais{color:var(--mut);text-align:center;cursor:default}
+.lista.talhoes .num{color:var(--mut);font-weight:600;white-space:nowrap}
+.nota{color:var(--mut);font-size:14px;margin:8px 0 0}
+.proj{clear:both;color:var(--mut);font-size:14px;margin:12px 0 0}
+.marcar{display:flex!important;gap:10px;align-items:flex-start;margin:4px 0 8px!important;cursor:pointer}
+.marcar input{width:22px;height:22px;accent-color:var(--g);flex:none;margin:0}
+#tela-produtor .msg{color:var(--red)}

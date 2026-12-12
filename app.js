@@ -135,7 +135,9 @@ const CFG_PADRAO = {
 };
 let cfg = { ...CFG_PADRAO, ...(pegar('pp_cfg', null) || {}) };
 let cfgLida = false;
-let base = { produtores: [], fazendas: [], perfis: [] };
+const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [] });
+let base = BASE_VAZIA();
+let geo = {}; // contorno de cada talhão (fica no IndexedDB: pode passar do limite do localStorage)
 let erros = [];
 let prodAtual = null;
 let abaAtual = 'dados';
@@ -143,11 +145,34 @@ let abaAtual = 'dados';
 const chaveDados = () => 'pp_dados_' + sess.usuario.id;
 const chaveFila = () => 'pp_fila_' + sess.usuario.id;
 const chaveErros = () => 'pp_erros_' + sess.usuario.id;
+const chaveGeo = () => 'geo_' + sess.usuario.id;
+
+// IndexedDB mínimo (chave → valor) para contornos e .zip esperando sinal
+const idb = (() => {
+  let p;
+  const abrir = () => p || (p = new Promise((ok, falha) => {
+    const r = indexedDB.open('pipepro', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => falha(r.error);
+  }));
+  const tx = async (modo, fn) => {
+    const db = await abrir();
+    return new Promise((ok, falha) => {
+      const t = db.transaction('kv', modo), r = fn(t.objectStore('kv'));
+      t.oncomplete = () => ok(r && r.result);
+      t.onerror = () => falha(t.error);
+    });
+  };
+  return { pegar: k => tx('readonly', s => s.get(k)), guardar: (k, v) => tx('readwrite', s => s.put(v, k)), apagar: k => tx('readwrite', s => s.delete(k)) };
+})();
+const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade' };
 const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis' };
 const regDe = item => item?.dados?.[REG[item.acao]];
+const nomeReg = r => r?.nome || r?.nome_arquivo || '';
 
 function enfileirar(acao, registro) {
   const item = { acao, dados: { [REG[acao]]: registro }, criado_em: new Date().toISOString() };
@@ -160,8 +185,14 @@ function enfileirar(acao, registro) {
 
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
-  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis] };
+  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])] };
   fila.forEach(f => {
+    if (f.acao === 'salvarPropriedade') { // o envio novo substitui os talhões da fazenda
+      const r = regDe(f);
+      v.arquivos = v.arquivos.filter(x => x.fazenda_id !== r.fazenda_id).concat({ ...r, talhoes: undefined, n_talhoes: r.talhoes.length, enviado_em: f.criado_em, _pend: true });
+      v.talhoes = v.talhoes.filter(x => x.fazenda_id !== r.fazenda_id).concat(r.talhoes.map(x => ({ ...x, fazenda_id: r.fazenda_id, produtor_id: r.produtor_id, _pend: true })));
+      return;
+    }
     const reg = regDe(f), l = v[LISTA[f.acao]];
     if (!reg || !l) return;
     const i = l.findIndex(x => x.id === reg.id);
@@ -182,7 +213,9 @@ function abrirInicio() {
   $('ola').textContent = 'Olá, ' + (u.nome || u.email).split(' ')[0];
   $('papel').textContent = u.papel === 'admin' ? 'Administrador · vê todos os produtores' : (u.crea ? 'CREA ' + u.crea : 'Agrônomo');
   $('tit-lista').textContent = u.papel === 'admin' ? 'Todos os produtores' : 'Meus produtores';
-  base = pegar(chaveDados(), null) || { produtores: pegar('pp_prod_' + u.id, []), fazendas: [], perfis: [] };
+  base = { ...BASE_VAZIA(), ...(pegar(chaveDados(), null) || { produtores: pegar('pp_prod_' + u.id, []) }) };
+  geo = {};
+  idb.pegar(chaveGeo()).then(g => { if (g && sess && sess.usuario.id === u.id) { geo = g; redesenhar(); } }).catch(() => { });
   fila = pegar(chaveFila(), []);
   erros = pegar(chaveErros(), []);
   dadosCarregados = true;
@@ -242,20 +275,26 @@ async function sincronizar() {
     while (fila.length) {
       const item = fila[0];
       try {
-        await chamar(item.acao, item.dados);
+        await chamar(item.acao, await comAnexo(item));
       } catch (e) {
-        if (e.codigo === 'sem_rede' || e.codigo === 'sessao_invalida') throw e;
+        // sem sinal, sessão vencida ou servidor ainda sem esta função (app atualizado antes do script): fica na fila
+        if (e.codigo === 'sem_rede' || e.codigo === 'sessao_invalida' || e.codigo === 'acao_desconhecida') throw e;
         // erro de validação: sai da fila para não travar as outras, e o aviso mostra o motivo
         const reg = regDe(item);
-        erros.push({ acao: item.acao, nome: reg?.nome || '', msg: e.message });
+        erros.push({ acao: item.acao, nome: nomeReg(reg), msg: e.message });
         guardar(chaveErros(), erros);
       }
       fila.shift();
       guardar(chaveFila(), fila);
+      if (item.acao === 'salvarPropriedade') idb.apagar('zip_' + regDe(item).id).catch(() => { });
     }
     const r = await chamar('listarTudo');
-    base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis };
+    const novoGeo = {};
+    const talhoes = (r.talhoes || []).map(x => { novoGeo[x.id] = x.contorno; const { contorno, ...resto } = x; return resto; });
+    base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes };
+    geo = novoGeo;
     guardar(chaveDados(), base);
+    idb.guardar(chaveGeo(), geo).catch(() => { });
     if (!cfgLida) {
       const c = await chamar('config');
       cfg = { ...CFG_PADRAO, ...c.config };
@@ -263,7 +302,7 @@ async function sincronizar() {
       cfgLida = true;
     }
   } catch (e) {
-    if (e.codigo !== 'sem_rede' && e.codigo !== 'sessao_invalida') console.warn(e);
+    if (e.codigo !== 'sem_rede' && e.codigo !== 'sessao_invalida' && e.codigo !== 'acao_desconhecida') console.warn(e);
   } finally {
     sincronizando = false;
     redesenhar();
@@ -274,6 +313,14 @@ async function sincronizar() {
   }
 }
 let novaTentativa = 0;
+
+/** Na hora de enviar, junta o .zip guardado no IndexedDB ao pedido. */
+async function comAnexo(item) {
+  if (item.acao !== 'salvarPropriedade' || !item.dados.propriedade.zip_ref) return item.dados;
+  const zip = await idb.pegar('zip_' + item.dados.propriedade.id).catch(() => null);
+  const { zip_ref, ...prop } = item.dados.propriedade;
+  return { propriedade: zip ? { ...prop, zip_base64: zip } : prop };
+}
 
 // ---------- navegação (o botão voltar do celular também funciona) ----------
 function abrirProdutor(id, aba) {
@@ -288,11 +335,12 @@ addEventListener('popstate', e => {
   if (!sess) return;
   const st = e.state || {};
   if (st.tela === 'tela-produtor' && st.id) { prodAtual = st.id; mostrar('tela-produtor'); desenharProdutor(); }
-  else if (st.tela === 'tela-perfil') history.back(); // não reabre a ficha pelo "avançar"
+  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp') history.back(); // não reabre formulários pelo "avançar"
   else { prodAtual = null; mostrar('tela-inicio'); desenhar(); }
 });
 document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => {
   if (b.closest('#tela-perfil') && fichaMexida && !window.confirm?.('Descartar esta avaliação?')) return;
+  if (b.closest('#tela-shp')) importacao = null;
   history.back();
 }));
 
@@ -369,6 +417,7 @@ function desenharProdutor() {
       <div class="notas">${caixaNota('Tecnologia', at.nota_tecnologia, at.nivel_tecnologia)}${caixaNota('Potencial', at.nota_potencial, at.classe_potencial)}</div>
       ${det ? `<div class="cartao perfil-det">${det}</div>` : '<div class="perfil-det"></div>'}`;
   }
+  desenharPropriedade(p, v);
   $('perfil-hist').innerHTML = perfis.length > 1 ? `<div class="hist"><h3>Avaliações anteriores</h3><ul class="lista">${perfis.slice(1).map(x =>
     `<li><span>${esc(dataBR(x.data))}</span><span class="num">Tec ${esc(x.nota_tecnologia)} · Pot ${esc(x.nota_potencial)}</span></li>`).join('')}</ul></div>` : '';
   avisos();
@@ -547,6 +596,241 @@ $('f-perfil').addEventListener('submit', e => {
 });
 
 montarFicha();
+
+// ---------- propriedade: talhões do shapefile ----------
+let fazProp = null;      // fazenda escolhida na aba Propriedade
+let talhaoSel = null;    // talhão destacado no mapa
+let importacao = null;   // estado da tela de importação
+
+const SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
+
+/**
+ * Desenha talhões num SVG (Web Mercator). Com sinal, põe a imagem de satélite por baixo.
+ * talhoes: [{id, nome, contorno (GeoJSON texto), lat, lng}]
+ */
+function desenharMapa(caixa, talhoes, opcoes = {}) {
+  const geos = talhoes.map(t => { try { return { t, g: JSON.parse(contornoDe(t)) }; } catch (e) { return null; } }).filter(x => x && x.g && x.g.coordinates);
+  if (!geos.length) { caixa.innerHTML = '<p class="vazio pouco">Sem contornos para mostrar.</p>'; return; }
+  const X = lon => (lon + 180) / 360;
+  const Y = lat => { const s = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const aneis = g => g.type === 'Polygon' ? g.coordinates : g.coordinates.flat();
+  geos.forEach(({ g }) => aneis(g).forEach(r => r.forEach(([lo, la]) => { const x = X(lo), y = Y(la); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); })));
+  const largura = Math.max(caixa.clientWidth || 360, 280) * Math.min(devicePixelRatio || 1, 2);
+  const dx = Math.max(x1 - x0, 1e-7), dy = Math.max(y1 - y0, 1e-7);
+  const z = Math.max(3, Math.min(18, Math.floor(Math.log2(largura / (Math.max(dx, dy * 1.2) * 256)))));
+  const esc256 = 256 * 2 ** z;
+  const folga = 0.05 * Math.max(dx, dy) * esc256;
+  const w = dx * esc256 + 2 * folga, h = dy * esc256 + 2 * folga;
+  const vh = Math.max(h, w * 0.6), vw = Math.max(w, vh / 1.4); // mapa nem achatado nem comprido demais, com tudo dentro
+  const vx = (x0 + x1) / 2 * esc256 - vw / 2, topo = (y0 + y1) / 2 * esc256 - vh / 2;
+  const px = ([lo, la]) => (X(lo) * esc256 - vx).toFixed(1) + ' ' + (Y(la) * esc256 - topo).toFixed(1);
+  let tiles = '';
+  const comSatelite = opcoes.satelite !== false && navigator.onLine;
+  if (comSatelite) {
+    const n = 2 ** z;
+    for (let ty = Math.floor(topo / 256); ty <= Math.floor((topo + vh) / 256); ty++) {
+      for (let tx = Math.floor(vx / 256); tx <= Math.floor((vx + vw) / 256); tx++) {
+        if (ty < 0 || ty >= n) continue;
+        tiles += `<image href="${SAT}${z}/${ty}/${((tx % n) + n) % n}" x="${tx * 256 - vx}" y="${ty * 256 - topo}" width="256.5" height="256.5"/>`;
+      }
+    }
+  }
+  const fonte = Math.max(10, Math.min(vw / 26, 28));
+  const caminhos = geos.map(({ t, g }) => {
+    const d = aneis(g).map(r => 'M' + r.map(px).join('L') + 'Z').join('');
+    return `<path data-t="${esc(t.id)}" class="${t.id === opcoes.selecionado ? 'sel' : ''}" d="${d}"/>`;
+  }).join('');
+  // rótulo do tamanho do talhão: some quando não cabe
+  const rotulos = geos.map(({ t, g }) => {
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    aneis(g).forEach(r => r.forEach(([lo, la]) => { const x = X(lo), y = Y(la); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y); }));
+    const nome = String(t.nome).slice(0, 18);
+    const f = Math.min(fonte, (a1 - a0) * esc256 / (0.62 * Math.max(nome.length, 2)), (b1 - b0) * esc256 * 0.45);
+    if (f < fonte * 0.3 && t.id !== opcoes.selecionado) return '';
+    const [a, b] = px([Number(t.lng), Number(t.lat)]).split(' ');
+    return `<text x="${a}" y="${b}" style="font-size:${Math.max(f, fonte * 0.3).toFixed(1)}px" class="${t.id === opcoes.selecionado ? 'sel' : ''}">${esc(nome)}</text>`;
+  }).join('');
+  caixa.style.aspectRatio = (vw / vh).toFixed(3);
+  caixa.innerHTML = `<svg viewBox="0 0 ${vw.toFixed(1)} ${vh.toFixed(1)}" role="img" aria-label="Mapa dos talhões" style="--f:${fonte.toFixed(1)}px">
+    <g class="sat">${tiles}</g><g class="talh">${caminhos}</g><g class="rot">${rotulos}</g></svg>
+    ${comSatelite ? '<span class="credito">Imagem: Esri, Maxar, Earthstar Geographics</span>' : '<span class="credito">Sem sinal: só os contornos</span>'}`;
+  if (opcoes.aoTocar) caixa.querySelector('svg').addEventListener('click', e => { const p = e.target.closest('path[data-t]'); if (p) opcoes.aoTocar(p.dataset.t); });
+}
+
+function itemTalhao(t, sel) {
+  const extra = [t.cultura, ha(Number(t.area_ha) || 0)].filter(Boolean).join(' · ');
+  return `<li data-t="${esc(t.id)}" class="${sel ? 'sel' : ''}" tabindex="0" role="button"><div class="lin"><b>${esc(t.nome)}</b><span class="num">${esc(extra)}</span></div></li>`;
+}
+const ordemNome = (a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR', { numeric: true });
+
+function desenharPropriedade(p, v) {
+  const faz = v.fazendas.filter(f => f.produtor_id === p.id).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  if (!faz.some(f => f.id === fazProp)) fazProp = faz[0]?.id || null;
+  $('prop-fazendas').innerHTML = faz.length > 1 ? faz.map(f => `<button type="button" data-faz="${esc(f.id)}" aria-pressed="${f.id === fazProp}">${esc(f.nome)}</button>`).join('') : '';
+  $('prop-fazendas').hidden = faz.length < 2;
+  $('btn-shp').hidden = !faz.length;
+  if (!faz.length) {
+    $('prop-conteudo').innerHTML = '<div class="cartao breve"><b>Cadastre uma fazenda primeiro</b><p>Os talhões ficam ligados a uma fazenda. Cadastre em <b>Dados</b> e volte aqui para enviar o shapefile.</p><button type="button" class="btn-linha" id="prop-ir-dados">+ Cadastrar fazenda</button></div>';
+    $('prop-ir-dados').onclick = () => { abaAtual = 'dados'; desenharProdutor(); abrirFazenda(null); };
+    return;
+  }
+  const f = faz.find(x => x.id === fazProp);
+  const arq = v.arquivos.find(x => x.fazenda_id === f.id);
+  const ts = v.talhoes.filter(x => x.fazenda_id === f.id).sort(ordemNome);
+  $('btn-shp').textContent = ts.length ? 'Trocar shapefile (.zip)' : 'Enviar shapefile (.zip)';
+  if (!ts.length) {
+    $('prop-conteudo').innerHTML = `<div class="cartao breve"><b>${esc(f.nome)}: sem talhões</b><p>Envie o .zip do shapefile com os talhões desta fazenda. O app desenha o mapa, calcula a área de cada talhão e guarda o arquivo original no Drive.</p></div>`;
+    return;
+  }
+  const total = ts.reduce((s, x) => s + (Number(x.area_ha) || 0), 0);
+  const link = arq?.drive_url_zip ? ` · <a href="${esc(arq.drive_url_zip)}" target="_blank" rel="noopener">arquivo no Drive</a>` : '';
+  $('prop-conteudo').innerHTML = `<div class="perfil-cab"><h2>${esc(f.nome)}</h2><span class="cont">${pill(arq?._pend || ts.some(x => x._pend))}</span></div>
+    <div class="mapa" id="prop-mapa"></div>
+    <p class="resumo"><b>${ts.length} ${ts.length === 1 ? 'talhão' : 'talhões'} · ${ha(total)}</b><br><small>${esc(arq?.nome_arquivo || '')}${arq?.enviado_em ? ' · ' + esc(dataBR(arq.enviado_em)) : ''}${link}</small></p>
+    <ul class="lista talhoes" id="prop-lista">${ts.map(x => itemTalhao(x, x.id === talhaoSel)).join('')}</ul>`;
+  const redesenharMapa = () => desenharMapa($('prop-mapa'), ts, { selecionado: talhaoSel, aoTocar: selecionar });
+  const selecionar = id => {
+    talhaoSel = talhaoSel === id ? null : id;
+    redesenharMapa();
+    document.querySelectorAll('#prop-lista li').forEach(li => li.classList.toggle('sel', li.dataset.t === talhaoSel));
+    document.querySelector('#prop-lista li.sel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  requestAnimationFrame(redesenharMapa);
+  $('prop-lista').onclick = e => { const li = e.target.closest('li[data-t]'); if (li) { selecionar(li.dataset.t); $('prop-mapa').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+}
+$('prop-fazendas').addEventListener('click', e => { const b = e.target.closest('button[data-faz]'); if (b) { fazProp = b.dataset.faz; talhaoSel = null; desenharProdutor(); } });
+$('btn-shp').addEventListener('click', () => { $('msg-prop').textContent = ''; $('shp-arquivo').value = ''; $('shp-arquivo').click(); });
+
+// ---------- importação ----------
+const FUSOS = [18, 19, 20, 21, 22, 23, 24, 25];
+const UF_FUSO = { AC: 19, AM: 20, RR: 20, RO: 20, PA: 22, AP: 22, MT: 21, MS: 21, GO: 22, DF: 23, TO: 22, MA: 23, PI: 23, CE: 24, RN: 25, PB: 25, PE: 24, AL: 24, SE: 24, BA: 24, MG: 23, ES: 24, RJ: 23, SP: 23, PR: 22, SC: 22, RS: 22 };
+$('shp-fuso').innerHTML = FUSOS.map(n => `<option value="${n}">${n} Sul</option>`).join('');
+$('shp-datum').innerHTML = Object.entries(PipeShp.DATUNS).map(([k, d]) => `<option value="${k}">${d.nome}</option>`).join('');
+
+$('shp-arquivo').addEventListener('change', async () => {
+  const arq = $('shp-arquivo').files[0];
+  if (!arq) return;
+  const msg = $('msg-prop');
+  if (arq.size > 150 * 1024 * 1024) { msg.textContent = 'O arquivo passa de 150 MB. Envie só as camadas dos talhões.'; return; }
+  msg.textContent = 'Lendo o arquivo…';
+  try {
+    const ent = PipeShp.abrirZip(await arq.arrayBuffer());
+    const grupos = await PipeShp.listarCamadas(ent);
+    const pol = grupos.filter(g => g.tipo === 'poligono');
+    if (!pol.length) {
+      const outros = grupos.map(g => g.nome + ' (' + g.tipo + ')').slice(0, 6).join(', ');
+      msg.textContent = grupos.length ? 'Esse .zip não tem camada de polígonos. Achei: ' + outros + '. Os talhões precisam ser polígonos.' : 'Não achei shapefile (.shp) nesse .zip.';
+      return;
+    }
+    msg.textContent = '';
+    const p = visao().produtores.find(x => x.id === prodAtual);
+    const f = visao().fazendas.find(x => x.id === fazProp);
+    importacao = { nomeArquivo: arq.name, grupos: pol, lidos: new Map(), fazenda: f, produtor: p };
+    $('shp-quem').textContent = f.nome + ' · ' + arq.name;
+    $('shp-camada').innerHTML = pol.map((g, i) => `<option value="${i}">${esc(g.nome)}${g.camadas.length > 1 ? ' (' + g.camadas.length + ' arquivos, um por pasta)' : ''}</option>`).join('');
+    $('shp-fuso').value = String(UF_FUSO[String(p?.uf || '').toUpperCase()] || 22);
+    $('shp-datum').value = 'SIRGAS2000';
+    $('msg-shp').textContent = '';
+    history.pushState({ tela: 'tela-shp' }, '');
+    mostrar('tela-shp');
+    scrollTo(0, 0);
+    await trocarCamada();
+  } catch (e) {
+    console.warn(e);
+    msg.textContent = e.codigo ? e.message : 'Não consegui ler esse arquivo: ' + e.message;
+  }
+});
+
+async function trocarCamada() {
+  const imp = importacao;
+  const i = Number($('shp-camada').value);
+  if (!imp.lidos.has(i)) imp.lidos.set(i, await PipeShp.lerGrupo(imp.grupos[i]));
+  const lido = imp.lidos.get(i);
+  const opc = (sel, extras) => extras.concat(lido.campos.map(c => [c, c])).map(([v, n]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  const nomeSug = lido.multiplas ? '__pasta' : PipeShp.sugerirCampo(lido, PipeShp.RE_NOME) || '__numero';
+  $('shp-nome').innerHTML = opc(nomeSug, (lido.multiplas ? [['__pasta', 'Nome da pasta']] : []).concat([['__numero', 'Numerar (Talhão 1, 2…)']]));
+  $('shp-cultura').innerHTML = opc(PipeShp.sugerirCampo(lido, PipeShp.RE_CULT), [['', 'Não informar']]);
+  try { imp.proj = PipeShp.detectarProjecao(lido.prj, lido.bbox); imp.erroProj = null; } catch (e) { imp.proj = null; imp.erroProj = e.message; }
+  $('shp-utm').hidden = !(imp.proj && imp.proj.tipo === 'pedir');
+  previa();
+}
+
+function previa() {
+  const imp = importacao;
+  const lido = imp.lidos.get(Number($('shp-camada').value));
+  const msg = $('msg-shp');
+  msg.textContent = '';
+  imp.resultado = null;
+  let proj = imp.proj;
+  if (proj && proj.tipo === 'pedir') proj = PipeShp.projecaoUtm(Number($('shp-fuso').value), true, $('shp-datum').value);
+  $('shp-proj').textContent = imp.erroProj || ('Projeção: ' + (proj ? proj.nome : '') + (proj && proj.datum && /SAD69|CORREGO/.test(proj.datum) ? ' (convertida para SIRGAS 2000)' : ''));
+  if (!proj) { $('shp-mapa').innerHTML = ''; $('shp-lista').innerHTML = ''; $('shp-resumo').textContent = ''; $('shp-salvar').disabled = true; return; }
+  try {
+    imp.resultado = PipeShp.montarTalhoes(lido, { projecao: proj, campoNome: $('shp-nome').value, campoCultura: $('shp-cultura').value });
+    imp.projNome = proj.nome;
+  } catch (e) {
+    msg.textContent = e.message;
+    $('shp-salvar').disabled = true;
+    return;
+  }
+  const r = imp.resultado;
+  r.talhoes.forEach(t => { t.id = t.id || uuid(); });
+  $('shp-salvar').disabled = false;
+  const ts = [...r.talhoes].sort(ordemNome);
+  desenharMapa($('shp-mapa'), ts, {});
+  $('shp-resumo').innerHTML = `<b>${ts.length} ${ts.length === 1 ? 'talhão' : 'talhões'} · ${ha(r.area_total)}</b>`;
+  const areaFaz = numero(imp.fazenda.area_total_ha);
+  const difere = !(areaFaz > 0) || Math.abs(areaFaz - r.area_total) / r.area_total > 0.02;
+  $('shp-area-faz').hidden = !difere;
+  $('shp-usar-area').checked = !(areaFaz > 0);
+  $('shp-usar-area-txt').textContent = areaFaz > 0 ? `Atualizar a área total da fazenda de ${ha(areaFaz)} para ${ha(r.area_total)}` : `Usar ${ha(r.area_total)} como área total da fazenda`;
+  const max = 60;
+  $('shp-lista').innerHTML = ts.slice(0, max).map(t => itemTalhao(t, false)).join('') + (ts.length > max ? `<li class="mais">e mais ${ts.length - max} talhões</li>` : '');
+}
+$('shp-camada').addEventListener('change', () => trocarCamada().catch(e => { $('msg-shp').textContent = e.message; }));
+['shp-nome', 'shp-cultura', 'shp-fuso', 'shp-datum'].forEach(id => $(id).addEventListener('change', previa));
+
+const paraBase64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+
+$('f-shp').addEventListener('submit', async e => {
+  e.preventDefault();
+  const imp = importacao;
+  if (!imp || !imp.resultado) return;
+  const botao = $('shp-salvar');
+  botao.disabled = true;
+  try {
+    const grupo = imp.grupos[Number($('shp-camada').value)];
+    const id = uuid();
+    // guarda só a camada usada, num .zip enxuto, para subir ao Drive quando houver sinal
+    const arquivos = [];
+    for (const c of grupo.camadas) for (const [ext, ent] of Object.entries(c.arquivos)) arquivos.push({ nome: c.base + '.' + ext, dados: await ent.ler() });
+    const zip = await PipeShp.montarZip(arquivos);
+    let zipRef = false;
+    if (zip.length <= 12 * 1024 * 1024) { await idb.guardar('zip_' + id, paraBase64(zip)); zipRef = true; }
+    const prop = {
+      id, fazenda_id: imp.fazenda.id, produtor_id: imp.fazenda.produtor_id,
+      nome_arquivo: imp.nomeArquivo.replace(/\.zip$/i, '') + (imp.grupos.length > 1 ? ' - ' + grupo.nome : '') + '.zip',
+      camada: grupo.nome, projecao: imp.projNome, zip_ref: zipRef,
+      talhoes: imp.resultado.talhoes.map(t => ({ id: t.id, nome: t.nome, cultura: t.cultura, area_ha: t.area_ha, lat: t.lat, lng: t.lng, contorno: t.contorno, atributos: t.atributos }))
+    };
+    if (!$('shp-area-faz').hidden && $('shp-usar-area').checked) {
+      enfileirar('salvarFazenda', { ...semExtras(imp.fazenda), area_total_ha: String(imp.resultado.area_total) });
+    }
+    enfileirar('salvarPropriedade', prop);
+    fazProp = imp.fazenda.id;
+    talhaoSel = null;
+    abaAtual = 'propriedade';
+    importacao = null;
+    history.back();
+    if (!zipRef) setTimeout(() => { $('msg-prop').textContent = 'Os talhões foram salvos, mas o .zip passou de 12 MB e não vai para o Drive.'; }, 300);
+  } catch (x) {
+    $('msg-shp').textContent = 'Não consegui salvar: ' + x.message;
+  } finally {
+    botao.disabled = false;
+  }
+});
+const semExtras = f => { const { _pend, ...r } = f; return r; };
 
 // ---------- rede ----------
 function rede() {

@@ -11,7 +11,7 @@
 <link rel="preload" as="image" href="img/fundo-login.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.2.1">
+<link rel="stylesheet" href="styles.css?v=0.3.0">
 </head>
 <body>
 
@@ -137,7 +137,12 @@
    <button type="button" class="btn-linha" id="btn-faz">+ Adicionar fazenda</button>
   </div>
   <div data-painel="propriedade" role="tabpanel" hidden>
-   <div class="cartao breve"><b>Shapefile da propriedade</b><p>O envio do .zip com os talhões chega na próxima etapa do app. As fazendas cadastradas em <b>Dados</b> já ficam prontas para receber os talhões.</p></div>
+   <div class="seg" id="prop-fazendas" role="group" aria-label="Fazenda"></div>
+   <div id="prop-conteudo"></div>
+   <button type="button" class="btn-y escuro" id="btn-shp">Enviar shapefile (.zip)</button>
+   <input type="file" id="shp-arquivo" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+   <p class="msg" id="msg-prop" role="alert"></p>
+   <p class="nota">O .zip pode ter várias camadas: o app mostra as de polígono para você escolher. A projeção vem do .prj (UTM ou graus; SIRGAS 2000, WGS 84, SAD 69 ou Córrego Alegre). Tudo é lido no celular, mesmo sem sinal.</p>
   </div>
   <div data-painel="perfil" role="tabpanel" hidden>
    <div id="perfil-atual"></div>
@@ -206,6 +211,48 @@
  </form>
 </section>
 
+<!-- Importar talhões do shapefile -->
+<section id="tela-shp" class="tela" hidden>
+ <header class="barra">
+  <div class="barra-top">
+   <button type="button" class="voltar" data-voltar>‹ Cancelar</button>
+   <span class="rede" data-rede>online</span>
+  </div>
+  <div class="barra-tit"><div><b>Importar talhões</b><span id="shp-quem"></span></div></div>
+ </header>
+ <div class="faixa"></div>
+ <form id="f-shp" class="corpo ficha" novalidate>
+  <fieldset>
+   <legend><span>1</span> Camada e campos</legend>
+   <label for="shp-camada">Camada com os talhões</label>
+   <select id="shp-camada"></select>
+   <div class="dupla2">
+    <div><label for="shp-nome">Nome do talhão</label><select id="shp-nome"></select></div>
+    <div><label for="shp-cultura">Cultura</label><select id="shp-cultura"></select></div>
+   </div>
+   <p class="proj" id="shp-proj"></p>
+   <div id="shp-utm" hidden>
+    <div class="dupla2">
+     <div><label for="shp-fuso">Fuso UTM</label><select id="shp-fuso"></select></div>
+     <div><label for="shp-datum">Datum</label><select id="shp-datum"></select></div>
+    </div>
+    <p class="nota">Sem o .prj o app não sabe o fuso. Se o mapa cair no lugar errado, troque o fuso.</p>
+   </div>
+  </fieldset>
+  <fieldset>
+   <legend><span>2</span> Conferir no mapa</legend>
+   <div class="mapa" id="shp-mapa"></div>
+   <p class="resumo" id="shp-resumo"></p>
+   <label class="marcar" id="shp-area-faz" hidden><input type="checkbox" id="shp-usar-area"><span id="shp-usar-area-txt"></span></label>
+   <ul class="lista talhoes" id="shp-lista"></ul>
+  </fieldset>
+  <div class="placar">
+   <p class="msg" id="msg-shp" role="alert"></p>
+   <button type="submit" class="btn-g grande" id="shp-salvar">Salvar talhões</button>
+  </div>
+ </form>
+</section>
+
 <!-- Fazenda -->
 <dialog id="dlg-faz" aria-labelledby="faz-tit">
  <form id="f-faz" class="form-dlg" novalidate>
@@ -226,6 +273,7 @@
  </form>
 </dialog>
 
-<script src="app.js?v=0.2.1"></script>
+<script src="shp.js?v=0.3.0"></script>
+<script src="app.js?v=0.3.0"></script>
 </body>
 </html>
