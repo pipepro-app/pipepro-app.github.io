@@ -233,3 +233,29 @@ dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-fil
 .ficha fieldset>legend+*{clear:both}
 .abas button{flex:1 0 auto;padding:0 9px;font-size:15px}
 .chips label,.opcoes label,.checks label,.niveis label{position:relative}
+
+/* localização, fotos e observações */
+.gps{clear:both;margin:0 0 4px;padding:10px 12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);font-weight:600;font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
+.gps::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mut);margin-right:8px;vertical-align:1px}
+.gps.bom{color:var(--ink)}.gps.bom::before{background:var(--g);box-shadow:0 0 0 3px #8fdd3c33}
+.gps.fraco::before{background:var(--amber)}
+.gps.busca::before{animation:pisca 1s infinite alternate}
+@keyframes pisca{to{opacity:.25}}
+.fotos-tela,.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin-top:10px}
+.fotos-tela:empty{display:none}
+.mini-foto{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;border:1px solid var(--line2);background:var(--bg2);padding:0;display:grid;place-items:center;color:var(--mut);font-size:12px}
+.mini-foto img{width:100%;height:100%;object-fit:cover;display:block}
+.mini-foto .tirar{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;border:0;background:#020b26cc;color:#fff;font-size:18px;line-height:1}
+.minis{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
+.lista.obs li{cursor:default}
+.lista.obs .cat{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--g)}
+.lista.obs .texto{margin:6px 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.dlg-foto{width:min(96vw,900px);padding:12px;background:var(--bg)}
+.dlg-foto figure{margin:0}
+.dlg-foto img{display:block;width:100%;max-height:72vh;object-fit:contain;border-radius:12px;background:#000}
+.dlg-foto figcaption{color:var(--mut);font-size:14px;margin-top:8px}
+.dlg-foto .acoes a{display:grid;place-items:center;text-decoration:none;flex:1;height:50px;border-radius:14px;font-weight:700}
+.dlg-foto .acoes a[hidden]{display:none}
+.mapa .eu circle{fill:#2d6cf0;stroke:#fff;stroke-width:calc(var(--f) * .12)}
+.onde{width:100%;min-height:44px;border-radius:14px;margin:0 0 10px;font-weight:700}
+#tela-produtor .msg.ok{color:var(--g)}

@@ -43,6 +43,7 @@ async function chamar(acao, dados = {}, urlTeste) {
 // ---------- telas ----------
 function mostrar(id) {
   document.querySelectorAll('.tela').forEach(t => { t.hidden = t.id !== id; });
+  if (id !== 'tela-cal' && id !== 'tela-obs') pararGps();
   const foco = { 'tela-login': 'login-email', 'tela-primeiro': 'pa-email', 'tela-config': 'cfg-url' }[id];
   if (foco && !$(foco).value) $(foco).focus();
 }
@@ -136,7 +137,7 @@ const CFG_PADRAO = {
 };
 let cfg = { ...CFG_PADRAO, ...(pegar('pp_cfg', null) || {}) };
 let cfgLida = false;
-const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [] });
+const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [], observacoes: [], fotos: [] });
 let base = BASE_VAZIA();
 let geo = {}; // contorno de cada talhão (fica no IndexedDB: pode passar do limite do localStorage)
 let erros = [];
@@ -170,10 +171,10 @@ const idb = (() => {
 const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao' };
-const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto' };
+const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos' };
 const regDe = item => item?.dados?.[REG[item.acao]];
-const nomeReg = r => r?.nome || r?.nome_arquivo || r?.apelido || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
+const nomeReg = r => r?.nome || r?.nome_arquivo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
 
 function enfileirar(acao, registro) {
   const item = { acao, dados: { [REG[acao]]: registro }, criado_em: new Date().toISOString() };
@@ -187,7 +188,7 @@ function enfileirar(acao, registro) {
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
   const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])],
-    equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])] };
+    equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])], observacoes: [...(base.observacoes || [])], fotos: [...(base.fotos || [])] };
   fila.forEach(f => {
     if (f.acao === 'salvarPropriedade') { // o envio novo substitui os talhões da fazenda
       const r = regDe(f);
@@ -218,6 +219,8 @@ function abrirInicio() {
   base = { ...BASE_VAZIA(), ...(pegar(chaveDados(), null) || { produtores: pegar('pp_prod_' + u.id, []) }) };
   geo = {};
   idb.pegar(chaveGeo()).then(g => { if (g && sess && sess.usuario.id === u.id) { geo = g; redesenhar(); } }).catch(() => { });
+  minis = {};
+  idb.pegar(chaveMini()).then(m => { if (m && sess && sess.usuario.id === u.id) { minis = m; redesenhar(); } }).catch(() => { });
   fila = pegar(chaveFila(), []);
   erros = pegar(chaveErros(), []);
   dadosCarregados = true;
@@ -289,11 +292,17 @@ async function sincronizar() {
       fila.shift();
       guardar(chaveFila(), fila);
       if (item.acao === 'salvarPropriedade') idb.apagar('zip_' + regDe(item).id).catch(() => { });
+      if (item.acao === 'salvarFoto') idb.apagar('foto_' + regDe(item).id).catch(() => { });
     }
     const r = await chamar('listarTudo');
     const novoGeo = {};
     const talhoes = (r.talhoes || []).map(x => { novoGeo[x.id] = x.contorno; const { contorno, ...resto } = x; return resto; });
-    base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [] };
+    const novasMinis = {};
+    const fotos = (r.fotos || []).map(x => { if (x.miniatura) novasMinis[x.id] = x.miniatura; const { miniatura, ...resto } = x; return resto; });
+    base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [],
+      observacoes: r.observacoes || [], fotos };
+    minis = novasMinis;
+    idb.guardar(chaveMini(), minis).catch(() => { });
     geo = novoGeo;
     guardar(chaveDados(), base);
     idb.guardar(chaveGeo(), geo).catch(() => { });
@@ -319,6 +328,11 @@ let novaTentativa = 0;
 
 /** Na hora de enviar, junta o .zip guardado no IndexedDB ao pedido. */
 async function comAnexo(item) {
+  if (item.acao === 'salvarFoto' && item.dados.foto.foto_ref) {
+    const b = await idb.pegar('foto_' + item.dados.foto.id).catch(() => null);
+    const { foto_ref, ...foto } = item.dados.foto;
+    return { foto: b ? { ...foto, foto_base64: b } : foto };
+  }
   if (item.acao !== 'salvarPropriedade' || !item.dados.propriedade.zip_ref) return item.dados;
   const zip = await idb.pegar('zip_' + item.dados.propriedade.id).catch(() => null);
   const { zip_ref, ...prop } = item.dados.propriedade;
@@ -338,13 +352,14 @@ addEventListener('popstate', e => {
   if (!sess) return;
   const st = e.state || {};
   if (st.tela === 'tela-produtor' && st.id) { prodAtual = st.id; mostrar('tela-produtor'); desenharProdutor(); }
-  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp' || st.tela === 'tela-cal') history.back(); // não reabre formulários pelo "avançar"
+  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp' || st.tela === 'tela-cal' || st.tela === 'tela-obs') history.back(); // não reabre formulários pelo "avançar"
   else { prodAtual = null; mostrar('tela-inicio'); desenhar(); }
 });
 document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => {
   if (b.closest('#tela-perfil') && fichaMexida && !window.confirm?.('Descartar esta avaliação?')) return;
   if (b.closest('#tela-shp')) importacao = null;
   if (b.closest('#tela-cal') && calMexida && !window.confirm?.('Descartar esta calibração?')) return;
+  if (b.closest('#tela-obs') && obsMexida && !window.confirm?.('Descartar esta observação?')) return;
   history.back();
 }));
 
@@ -423,6 +438,7 @@ function desenharProdutor() {
   }
   desenharPropriedade(p, v);
   desenharCalibracoes(p, v);
+  desenharObservacoes(p, v);
   $('perfil-hist').innerHTML = perfis.length > 1 ? `<div class="hist"><h3>Avaliações anteriores</h3><ul class="lista">${perfis.slice(1).map(x =>
     `<li><span>${esc(dataBR(x.data))}</span><span class="num">Tec ${esc(x.nota_tecnologia)} · Pot ${esc(x.nota_potencial)}</span></li>`).join('')}</ul></div>` : '';
   avisos();
@@ -606,6 +622,7 @@ montarFicha();
 let fazProp = null;      // fazenda escolhida na aba Propriedade
 let talhaoSel = null;    // talhão destacado no mapa
 let importacao = null;   // estado da tela de importação
+let pontoEu = null;      // posição do celular marcada no mapa ("Onde estou?")
 
 const SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
 
@@ -656,9 +673,11 @@ function desenharMapa(caixa, talhoes, opcoes = {}) {
     const [a, b] = px([Number(t.lng), Number(t.lat)]).split(' ');
     return `<text x="${a}" y="${b}" style="font-size:${Math.max(f, fonte * 0.3).toFixed(1)}px" class="${t.id === opcoes.selecionado ? 'sel' : ''}">${esc(nome)}</text>`;
   }).join('');
+  let eu = '';
+  if (opcoes.ponto) { const [a, b] = px([opcoes.ponto.lng, opcoes.ponto.lat]).split(' '); eu = `<g class="eu"><circle cx="${a}" cy="${b}" r="${(fonte * 0.45).toFixed(1)}"/></g>`; }
   caixa.style.aspectRatio = (vw / vh).toFixed(3);
   caixa.innerHTML = `<svg viewBox="0 0 ${vw.toFixed(1)} ${vh.toFixed(1)}" role="img" aria-label="Mapa dos talhões" style="--f:${fonte.toFixed(1)}px">
-    <g class="sat">${tiles}</g><g class="talh">${caminhos}</g><g class="rot">${rotulos}</g></svg>
+    <g class="sat">${tiles}</g><g class="talh">${caminhos}</g><g class="rot">${rotulos}</g>${eu}</svg>
     ${comSatelite ? '<span class="credito">Imagem: Esri, Maxar, Earthstar Geographics</span>' : '<span class="credito">Sem sinal: só os contornos</span>'}`;
   if (opcoes.aoTocar) caixa.querySelector('svg').addEventListener('click', e => { const p = e.target.closest('path[data-t]'); if (p) opcoes.aoTocar(p.dataset.t); });
 }
@@ -692,9 +711,11 @@ function desenharPropriedade(p, v) {
   const link = arq?.drive_url_zip ? ` · <a href="${esc(arq.drive_url_zip)}" target="_blank" rel="noopener">arquivo no Drive</a>` : '';
   $('prop-conteudo').innerHTML = `<div class="perfil-cab"><h2>${esc(f.nome)}</h2><span class="cont">${pill(arq?._pend || ts.some(x => x._pend))}</span></div>
     <div class="mapa" id="prop-mapa"></div>
+    <button type="button" class="btn-s onde" id="prop-onde">Onde estou?</button>
     <p class="resumo"><b>${ts.length} ${ts.length === 1 ? 'talhão' : 'talhões'} · ${ha(total)}</b><br><small>${esc(arq?.nome_arquivo || '')}${arq?.enviado_em ? ' · ' + esc(dataBR(arq.enviado_em)) : ''}${link}</small></p>
     <ul class="lista talhoes" id="prop-lista">${ts.map(x => itemTalhao(x, x.id === talhaoSel)).join('')}</ul>`;
-  const redesenharMapa = () => desenharMapa($('prop-mapa'), ts, { selecionado: talhaoSel, aoTocar: selecionar });
+  const redesenharMapa = () => desenharMapa($('prop-mapa'), ts, { selecionado: talhaoSel, aoTocar: selecionar, ponto: pontoEu });
+  $('prop-onde').onclick = ondeEstou;
   const selecionar = id => {
     talhaoSel = talhaoSel === id ? null : id;
     redesenharMapa();
@@ -704,8 +725,26 @@ function desenharPropriedade(p, v) {
   requestAnimationFrame(redesenharMapa);
   $('prop-lista').onclick = e => { const li = e.target.closest('li[data-t]'); if (li) { selecionar(li.dataset.t); $('prop-mapa').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
 }
+/** Marca a posição do celular no mapa e destaca o talhão onde ele está. */
+function ondeEstou() {
+  const msg = $('msg-prop'), b = $('prop-onde');
+  if (!navigator.geolocation) { msg.textContent = 'Este aparelho não informa a localização.'; return; }
+  b.disabled = true; b.textContent = 'Procurando…';
+  navigator.geolocation.getCurrentPosition(p => {
+    pontoEu = { lat: p.coords.latitude, lng: p.coords.longitude, precisao: Math.round(p.coords.accuracy) };
+    const v = visao(), t = talhaoEm(pontoEu.lat, pontoEu.lng, prodAtual, v);
+    if (t) { fazProp = t.fazenda_id; talhaoSel = t.id; }
+    desenharProdutor();
+    $('msg-prop').classList.add('ok');
+    $('msg-prop').textContent = (t ? 'Você está em: ' + nomeTalhao(t) + (v.fazendas.length > 1 ? ' (' + (v.fazendas.find(f => f.id === t.fazenda_id)?.nome || '') + ')' : '') : 'Você está fora dos talhões cadastrados') + ' · ±' + pontoEu.precisao + ' m';
+  }, e => {
+    b.disabled = false; b.textContent = 'Onde estou?';
+    msg.classList.remove('ok');
+    msg.textContent = e.code === 1 ? 'Localização bloqueada: permita o acesso à localização para o app.' : 'Não consegui a localização agora. Tente de novo a céu aberto.';
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+}
 $('prop-fazendas').addEventListener('click', e => { const b = e.target.closest('button[data-faz]'); if (b) { fazProp = b.dataset.faz; talhaoSel = null; desenharProdutor(); } });
-$('btn-shp').addEventListener('click', () => { $('msg-prop').textContent = ''; $('shp-arquivo').value = ''; $('shp-arquivo').click(); });
+$('btn-shp').addEventListener('click', () => { $('msg-prop').textContent = ''; $('msg-prop').classList.remove('ok'); $('shp-arquivo').value = ''; $('shp-arquivo').click(); });
 
 // ---------- importação ----------
 const FUSOS = [18, 19, 20, 21, 22, 23, 24, 25];
@@ -836,6 +875,207 @@ $('f-shp').addEventListener('submit', async e => {
   }
 });
 const semExtras = f => { const { _pend, ...r } = f; return r; };
+
+// ---------- localização do celular e talhão automático ----------
+let gpsParar = null;
+/** Acompanha o GPS enquanto a tela está aberta e devolve a melhor posição (menor erro) dos últimos 2 minutos. */
+function seguirGps(cb) {
+  pararGps();
+  if (!navigator.geolocation) { cb({ erro: 'Este aparelho não informa a localização.' }); return; }
+  let melhor = null;
+  const id = navigator.geolocation.watchPosition(p => {
+    const x = { lat: p.coords.latitude, lng: p.coords.longitude, precisao: Math.max(1, Math.round(p.coords.accuracy)), em: Date.now() };
+    if (!melhor || x.precisao <= melhor.precisao || x.em - melhor.em > 120000) melhor = x;
+    cb(melhor);
+  }, e => cb(melhor || { erro: e.code === 1 ? 'Localização bloqueada: permita o acesso à localização para o app nas configurações do celular.' : 'Procurando sinal de GPS…' }),
+  { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+  gpsParar = () => navigator.geolocation.clearWatch(id);
+}
+function pararGps() { if (gpsParar) { gpsParar(); gpsParar = null; } }
+
+const fazendasDe = (prodId, v) => v.fazendas.filter(f => f.produtor_id === prodId).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+const talhoesDe = (prodId, v) => { const fz = new Set(fazendasDe(prodId, v).map(f => f.id)); return v.talhoes.filter(t => fz.has(t.fazenda_id)); };
+/** Talhão do produtor que contém o ponto (ou null). */
+function talhaoEm(lat, lng, prodId, v) {
+  for (const t of talhoesDe(prodId, v)) {
+    try { if (PipeShp.pontoNoContorno(lng, lat, JSON.parse(contornoDe(t)))) return t; } catch (e) { }
+  }
+  return null;
+}
+const nomeTalhao = t => (/^\d/.test(t.nome) ? 'Talhão ' : '') + t.nome;
+const fmtCoord = g => g.lat.toFixed(5) + ', ' + g.lng.toFixed(5);
+const arred = (n, c) => Math.round(n * 10 ** c) / 10 ** c;
+
+// bloco "onde": GPS, fazenda e talhão (tela de calibração e de observação)
+const ondeTela = {};
+function iniciarLocal(pre) {
+  const v = visao();
+  const faz = fazendasDe(prodAtual, v);
+  $(pre + '-faz').innerHTML = '<option value="">Não informar</option>' + faz.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('');
+  $(pre + '-faz').value = faz.some(f => f.id === fazProp) ? fazProp : faz[0]?.id || '';
+  talhoesLocal(pre);
+  ondeTela[pre] = { gps: null, manual: false };
+  const el = $(pre + '-gps');
+  el.textContent = 'Procurando sua localização…';
+  el.className = 'gps busca';
+  seguirGps(g => atualizarLocal(pre, g));
+}
+function talhoesLocal(pre) {
+  const ts = visao().talhoes.filter(t => t.fazenda_id === $(pre + '-faz').value).sort(ordemNome);
+  $(pre + '-talhao').innerHTML = '<option value="">Não informar</option>' + ts.map(t => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join('');
+  $(pre + '-talhao').disabled = !ts.length;
+}
+function atualizarLocal(pre, g) {
+  const L = ondeTela[pre], el = $(pre + '-gps');
+  if (!L) return;
+  if (g.erro) { el.textContent = g.erro; el.className = 'gps fraco'; return; }
+  L.gps = g;
+  const v = visao();
+  const t = talhaoEm(g.lat, g.lng, prodAtual, v);
+  if (t && !L.manual) { $(pre + '-faz').value = t.fazenda_id; talhoesLocal(pre); $(pre + '-talhao').value = t.id; }
+  const onde = t ? ' · ' + nomeTalhao(t) + ' (detectado)' : talhoesDe(prodAtual, v).length ? ' · fora dos talhões cadastrados' : '';
+  el.textContent = fmtCoord(g) + ' · ±' + g.precisao + ' m' + onde;
+  el.className = 'gps' + (g.precisao > 30 ? ' fraco' : ' bom');
+}
+function dadosLocal(pre) {
+  const g = ondeTela[pre]?.gps;
+  return { fazenda_id: $(pre + '-faz').value, talhao_id: $(pre + '-talhao').value, lat: g ? arred(g.lat, 6) : '', lng: g ? arred(g.lng, 6) : '', precisao_m: g ? g.precisao : '' };
+}
+['cal', 'obs'].forEach(pre => {
+  $(pre + '-faz').addEventListener('change', () => { ondeTela[pre] && (ondeTela[pre].manual = true); talhoesLocal(pre); });
+  $(pre + '-talhao').addEventListener('change', () => { ondeTela[pre] && (ondeTela[pre].manual = true); });
+});
+
+// ---------- fotos ----------
+// Cada foto é reduzida no celular (lado maior 1600 px) e ganha uma miniatura que fica na planilha.
+// A foto inteira espera sinal no IndexedDB e sobe para o Drive na fila, depois do registro a que pertence.
+const MAX_FOTOS = 10;
+const fotosTela = {};
+let minis = {}; // miniaturas das fotos já enviadas (IndexedDB)
+const chaveMini = () => 'mini_' + sess.usuario.id;
+const miniDe = f => f.miniatura || minis[f.id] || '';
+
+async function abrirImagem(arquivo) {
+  if (window.createImageBitmap) { try { return await createImageBitmap(arquivo, { imageOrientation: 'from-image' }); } catch (e) { } }
+  const url = URL.createObjectURL(arquivo);
+  try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+function reduzir(img, lado, qualidade) {
+  const w0 = img.width || img.naturalWidth, h0 = img.height || img.naturalHeight;
+  const k = Math.min(1, lado / Math.max(w0, h0));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', qualidade);
+}
+function iniciarFotos(pre) { fotosTela[pre] = []; desenharFotosTela(pre); }
+function desenharFotosTela(pre) {
+  const l = fotosTela[pre] || [];
+  $(pre + '-fotos').innerHTML = l.map(f => `<div class="mini-foto"><img src="${esc(f.mini)}" alt="Foto nova"><button type="button" class="tirar" data-tirar="${esc(f.id)}" aria-label="Tirar esta foto">×</button></div>`).join('');
+  document.querySelector(`[data-add-foto="${pre}"]`).hidden = l.length >= MAX_FOTOS;
+}
+document.querySelectorAll('[data-add-foto]').forEach(b => b.addEventListener('click', () => { const i = $(b.dataset.addFoto + '-foto-in'); i.value = ''; i.click(); }));
+['cal', 'obs'].forEach(pre => {
+  $(pre + '-foto-in').addEventListener('change', async e => {
+    const msg = $('msg-' + pre);
+    const arqs = [...e.target.files].slice(0, MAX_FOTOS - fotosTela[pre].length);
+    msg.textContent = arqs.length ? 'Preparando ' + (arqs.length === 1 ? 'a foto…' : arqs.length + ' fotos…') : '';
+    msg.classList.add('ok');
+    for (const a of arqs) {
+      try {
+        const img = await abrirImagem(a);
+        let mini = reduzir(img, 240, 0.6);
+        if (mini.length > 38000) mini = reduzir(img, 160, 0.5);
+        fotosTela[pre].push({ id: uuid(), full: reduzir(img, 1600, 0.8), mini, tirada_em: new Date(a.lastModified || Date.now()).toISOString() });
+        img.close?.();
+      } catch (x) { console.warn(x); msg.classList.remove('ok'); msg.textContent = 'Não consegui abrir uma das imagens (' + a.name + ').'; }
+    }
+    if (msg.classList.contains('ok')) msg.textContent = '';
+    msg.classList.remove('ok');
+    if (pre === 'cal') calMexida = true; else obsMexida = true;
+    desenharFotosTela(pre);
+  });
+  $(pre + '-fotos').addEventListener('click', e => {
+    const b = e.target.closest('[data-tirar]');
+    if (b) { fotosTela[pre] = fotosTela[pre].filter(f => f.id !== b.dataset.tirar); desenharFotosTela(pre); }
+  });
+});
+/** Guarda as fotos da tela no aparelho e põe na fila, ligadas ao registro. Devolve quantas não couberam. */
+async function salvarFotos(pre, refTipo, refId, loc) {
+  let falhou = 0;
+  for (const f of fotosTela[pre] || []) {
+    try { await idb.guardar('foto_' + f.id, f.full.slice(f.full.indexOf(',') + 1)); }
+    catch (e) { falhou++; continue; }
+    enfileirar('salvarFoto', { id: f.id, produtor_id: prodAtual, ref_tipo: refTipo, ref_id: refId, miniatura: f.mini, tirada_em: f.tirada_em, lat: loc.lat, lng: loc.lng, precisao_m: loc.precisao_m, foto_ref: true });
+  }
+  fotosTela[pre] = [];
+  return falhou;
+}
+const miniaturas = fotos => fotos.length ? `<div class="minis">${fotos.map(f => `<button type="button" class="mini-foto" data-foto="${esc(f.id)}" aria-label="Ver foto">${miniDe(f) ? `<img src="${esc(miniDe(f))}" alt="" loading="lazy">` : '<span>foto</span>'}</button>`).join('')}</div>` : '';
+async function verFoto(id) {
+  const f = visao().fotos.find(x => x.id === id);
+  if (!f) return;
+  const cheia = f._pend ? await idb.pegar('foto_' + f.id).catch(() => null) : null;
+  $('foto-img').src = cheia ? 'data:image/jpeg;base64,' + cheia : miniDe(f);
+  $('foto-leg').textContent = [dataBR(f.tirada_em), f.lat !== '' && f.lat !== undefined ? fmtCoord({ lat: Number(f.lat), lng: Number(f.lng) }) : '', f._pend ? 'aguarda sinal para subir ao Drive' : ''].filter(Boolean).join(' · ');
+  $('foto-drive').hidden = !f.drive_url;
+  if (f.drive_url) $('foto-drive').href = f.drive_url;
+  $('dlg-foto').showModal();
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-foto]'); if (b) verFoto(b.dataset.foto); });
+$('foto-fechar').addEventListener('click', () => $('dlg-foto').close());
+
+// ---------- observações ----------
+const CATEGORIAS_OBS = ['Geral', 'Lavoura', 'Solo', 'Irrigação', 'Máquinas', 'Recomendação'];
+let obsMexida = false;
+$('obs-cats').innerHTML = CATEGORIAS_OBS.map(c => `<label><input type="radio" name="obs-cat" value="${esc(c)}"><span>${esc(c)}</span></label>`).join('');
+
+function desenharObservacoes(p, v) {
+  const obs = v.observacoes.filter(o => o.produtor_id === p.id).sort((a, b) => new Date(b.data) - new Date(a.data));
+  const nomeT = id => v.talhoes.find(t => t.id === id)?.nome, nomeF = id => v.fazendas.find(f => f.id === id)?.nome;
+  $('lista-obs').innerHTML = obs.map(o => {
+    const onde = [nomeF(o.fazenda_id), nomeT(o.talhao_id)].filter(Boolean).join(' · ');
+    return `<li><div class="lin"><span class="cat">${esc(o.categoria || 'Geral')}</span><span class="cont">${esc(dataBR(o.data))}${o._pend ? ' ' + pill(true) : ''}</span></div>
+      <p class="texto">${esc(o.texto)}</p>${onde ? `<small>${esc(onde)}</small>` : ''}${miniaturas(v.fotos.filter(f => f.ref_tipo === 'observacao' && f.ref_id === o.id))}</li>`;
+  }).join('');
+  $('vazio-obs').hidden = obs.length > 0;
+}
+
+function abrirObservacao() {
+  const p = visao().produtores.find(x => x.id === prodAtual);
+  if (!p) return;
+  $('f-obs').reset();
+  document.querySelector('input[name=obs-cat][value="Geral"]').checked = true;
+  $('obs-quem').textContent = p.nome;
+  $('msg-obs').textContent = '';
+  iniciarLocal('obs');
+  iniciarFotos('obs');
+  obsMexida = false;
+  history.pushState({ tela: 'tela-obs' }, '');
+  mostrar('tela-obs');
+  scrollTo(0, 0);
+  $('obs-texto').focus();
+}
+$('btn-obs').addEventListener('click', abrirObservacao);
+$('f-obs').addEventListener('input', () => { obsMexida = true; });
+$('f-obs').addEventListener('submit', async e => {
+  e.preventDefault();
+  const texto = $('obs-texto').value.trim();
+  if (!texto) { $('msg-obs').textContent = 'Escreva a observação.'; $('obs-texto').focus(); return; }
+  const botao = e.target.querySelector('button[type=submit]');
+  botao.disabled = true;
+  try {
+    const loc = dadosLocal('obs');
+    const id = uuid();
+    enfileirar('salvarObservacao', { id, produtor_id: prodAtual, agronomo_id: sess.usuario.id, data: new Date().toISOString(),
+      categoria: document.querySelector('input[name=obs-cat]:checked')?.value || 'Geral', texto, ...loc });
+    const falhou = await salvarFotos('obs', 'observacao', id, loc);
+    obsMexida = false;
+    abaAtual = 'obs';
+    history.back();
+    if (falhou) setTimeout(() => alert?.('A observação foi salva, mas ' + falhou + ' foto(s) não couberam na memória do celular.'), 300);
+  } finally { botao.disabled = false; }
+});
 
 // ---------- máquinas e calibrações ----------
 const TIPOS_EQ = [['trator', 'Trator'], ['semeadora', 'Semeadora'], ['pulverizador', 'Pulverizador'], ['colhedora', 'Colhedora'], ['outro', 'Outro']];
@@ -990,7 +1230,7 @@ function desenharCalibracoes(p, v) {
   $('cal-hist').innerHTML = cals.length ? `<div class="cab-lista"><h2>Calibrações</h2><span class="cont">${cals.length}</span></div>
     <ul class="lista" id="lista-cal">${cals.map(c => `<li data-cal="${esc(c.id)}" tabindex="0" role="button">
       <div class="lin"><b>${esc(todas[c.equipamento_id]?.apelido || 'Máquina')}</b>${pillRes(c.resultado, c._pend)}</div>
-      <small>${esc(dataBR(c.data))} · ${esc(nomeTipoCal(c.tipo))}${c.talhao_id ? ' · ' + esc(v.talhoes.find(t => t.id === c.talhao_id)?.nome || 'talhão') : ''}</small></li>`).join('')}</ul>` : '';
+      <small>${esc(dataBR(c.data))} · ${esc(nomeTipoCal(c.tipo))}${c.talhao_id ? ' · ' + esc(v.talhoes.find(t => t.id === c.talhao_id)?.nome || 'talhão') : ''}${(n => n ? ' · ' + n + (n === 1 ? ' foto' : ' fotos') : '')(v.fotos.filter(f => f.ref_id === c.id).length)}</small></li>`).join('')}</ul>` : '';
 }
 
 // cadastro avulso de máquina (aba Calibração)
@@ -1041,6 +1281,8 @@ function verCalibracao(id) {
     <tr class="${x.ok === false ? 'fora' : ''}"><td>${esc(x.passada_n)}</td><td>${esc(comUn(x.medido_cm, 'cm'))}</td><td>${esc((x.desvio_cm > 0 ? '+' : '') + comUn(x.desvio_cm, 'cm'))}</td><td>${st(x.ok)}</td></tr>`).join('')}</tbody></table>
     <p class="nota">Planejado: ${esc(comUn(c.passadas[0].planejado_cm, 'cm'))} entre passadas · tolerância ± ${esc(comUn(cfg.tol_passe_a_passe_cm, 'cm'))}</p>`;
   if (c.obs) html += `<p class="obs-cal"><b>Observação:</b> ${esc(c.obs)}</p>`;
+  if (c.lat !== '' && c.lat !== undefined && c.lat !== null) html += `<p class="nota">Local: ${esc(fmtCoord({ lat: Number(c.lat), lng: Number(c.lng) }))}${c.precisao_m ? ' · ±' + esc(c.precisao_m) + ' m' : ''}</p>`;
+  html += miniaturas(v.fotos.filter(f => f.ref_tipo === 'calibracao' && f.ref_id === c.id));
   $('calv-corpo').innerHTML = html;
   $('dlg-cal').showModal();
 }
@@ -1063,10 +1305,8 @@ function abrirCalibracao() {
   $('cal-eqs').innerHTML = eqs.map(e => `<label><input type="radio" name="cal-eq" value="${esc(e.id)}"><span>${esc(e.apelido)}</span></label>`).join('')
     + `<label><input type="radio" name="cal-eq" value="${NOVA}"><span>+ Nova máquina</span></label>`;
   preencherEq($('cal-campos-eq'), 'ceq', null);
-  const faz = v.fazendas.filter(f => f.produtor_id === p.id).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-  $('cal-faz').innerHTML = '<option value="">Não informar</option>' + faz.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('');
-  $('cal-faz').value = faz.some(f => f.id === fazProp) ? fazProp : faz[0]?.id || '';
-  talhoesCal();
+  iniciarLocal('cal');
+  iniciarFotos('cal');
   const hoje = new Date();
   $('cal-data').value = new Date(hoje - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   $('cal-obs').value = '';
@@ -1082,12 +1322,6 @@ function abrirCalibracao() {
 }
 $('btn-calibrar').addEventListener('click', abrirCalibracao);
 
-function talhoesCal() {
-  const ts = visao().talhoes.filter(t => t.fazenda_id === $('cal-faz').value).sort(ordemNome);
-  $('cal-talhao').innerHTML = '<option value="">Não informar</option>' + ts.map(t => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join('');
-  $('cal-talhao').disabled = !ts.length;
-}
-$('cal-faz').addEventListener('change', talhoesCal);
 
 function eqDaCal() {
   if (calEq === NOVA) return lerEq($('cal-campos-eq'), 'ceq');
@@ -1204,7 +1438,7 @@ $('f-cal').addEventListener('change', e => {
   else if (e.target.dataset.eq === 'marca_piloto') montarMedicoes();
 });
 
-$('f-cal').addEventListener('submit', e => {
+$('f-cal').addEventListener('submit', async e => {
   e.preventDefault();
   const msg = $('msg-cal');
   msg.textContent = '';
@@ -1223,13 +1457,16 @@ $('f-cal').addEventListener('submit', e => {
   const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const data = !dia || dia === hoje ? new Date() : new Date(dia + 'T12:00:00');
   if (calEq === NOVA) enfileirar('salvarEquipamento', eq);
+  const loc = dadosLocal('cal'), id = uuid();
   enfileirar('salvarCalibracao', {
-    id: uuid(), produtor_id: prodAtual, equipamento_id: eq.id, tipo: calTipo, fazenda_id: $('cal-faz').value, talhao_id: $('cal-talhao').value,
+    id, produtor_id: prodAtual, equipamento_id: eq.id, tipo: calTipo, ...loc,
     data: data.toISOString(), agronomo_id: sess.usuario.id, obs: $('cal-obs').value.trim(), ...r
   });
+  const falhou = await salvarFotos('cal', 'calibracao', id, loc);
   calMexida = false;
   abaAtual = 'calib';
   history.back();
+  if (falhou) setTimeout(() => alert?.('A calibração foi salva, mas ' + falhou + ' foto(s) não couberam na memória do celular.'), 300);
 });
 
 // ---------- rede ----------

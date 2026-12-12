@@ -11,7 +11,7 @@
 <link rel="preload" as="image" href="img/fundo-login.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.4.0">
+<link rel="stylesheet" href="styles.css?v=0.5.0">
 </head>
 <body>
 
@@ -159,7 +159,9 @@
    <div id="cal-hist" class="cal-hist"></div>
   </div>
   <div data-painel="obs" role="tabpanel" hidden>
-   <div class="cartao breve"><b>Observações</b><p>As observações com fotos e localização chegam na próxima etapa. Por enquanto, use o campo de observação da avaliação do perfil e da calibração.</p></div>
+   <button type="button" class="btn-y escuro" id="btn-obs">Nova observação</button>
+   <ul id="lista-obs" class="lista obs"></ul>
+   <p id="vazio-obs" class="vazio pouco" hidden>Nenhuma observação ainda. Cada observação guarda o local, o talhão e as fotos.</p>
   </div>
  </main>
 </section>
@@ -284,6 +286,7 @@
   </fieldset>
   <fieldset>
    <legend><span>3</span> Onde e quando</legend>
+   <p class="gps" id="cal-gps" aria-live="polite"></p>
    <div class="dupla2">
     <div><label for="cal-faz">Fazenda</label><select id="cal-faz"></select></div>
     <div><label for="cal-talhao">Talhão</label><select id="cal-talhao"></select></div>
@@ -297,8 +300,11 @@
    <div id="cal-medicoes"></div>
   </fieldset>
   <fieldset>
-   <legend><span>5</span> Observação</legend>
+   <legend><span>5</span> Observação e fotos</legend>
    <textarea id="cal-obs" rows="3" maxlength="2000" placeholder="O que foi ajustado, peças trocadas, recomendações"></textarea>
+   <div class="fotos-tela" id="cal-fotos"></div>
+   <button type="button" class="btn-linha" data-add-foto="cal">+ Foto</button>
+   <input type="file" id="cal-foto-in" accept="image/*" multiple hidden>
   </fieldset>
   <div class="placar">
    <div class="resultado" id="cal-res" aria-live="polite"></div>
@@ -307,6 +313,53 @@
   </div>
  </form>
 </section>
+
+<!-- Observação -->
+<section id="tela-obs" class="tela" hidden>
+ <header class="barra">
+  <div class="barra-top">
+   <button type="button" class="voltar" data-voltar>‹ Cancelar</button>
+   <span class="rede" data-rede>online</span>
+  </div>
+  <div class="barra-tit"><div><b>Nova observação</b><span id="obs-quem"></span></div></div>
+ </header>
+ <div class="faixa"></div>
+ <form id="f-obs" class="corpo ficha" novalidate>
+  <fieldset>
+   <legend><span>1</span> O que você viu</legend>
+   <div class="chips" id="obs-cats" role="radiogroup" aria-label="Assunto"></div>
+   <label for="obs-texto">Observação</label>
+   <textarea id="obs-texto" rows="6" maxlength="5000" placeholder="O que você viu e o que recomendou"></textarea>
+  </fieldset>
+  <fieldset>
+   <legend><span>2</span> Onde</legend>
+   <p class="gps" id="obs-gps" aria-live="polite"></p>
+   <div class="dupla2">
+    <div><label for="obs-faz">Fazenda</label><select id="obs-faz"></select></div>
+    <div><label for="obs-talhao">Talhão</label><select id="obs-talhao"></select></div>
+   </div>
+  </fieldset>
+  <fieldset>
+   <legend><span>3</span> Fotos</legend>
+   <div class="fotos-tela" id="obs-fotos"></div>
+   <button type="button" class="btn-linha" data-add-foto="obs">+ Foto</button>
+   <input type="file" id="obs-foto-in" accept="image/*" multiple hidden>
+  </fieldset>
+  <div class="placar">
+   <p class="msg" id="msg-obs" role="alert"></p>
+   <button type="submit" class="btn-g grande">Salvar observação</button>
+  </div>
+ </form>
+</section>
+
+<!-- Foto ampliada -->
+<dialog id="dlg-foto" class="dlg-foto" aria-label="Foto">
+ <figure><img id="foto-img" alt="Foto"><figcaption id="foto-leg"></figcaption></figure>
+ <div class="acoes">
+  <a id="foto-drive" class="btn-s" target="_blank" rel="noopener">Abrir no Drive</a>
+  <button type="button" class="btn-g" id="foto-fechar">Fechar</button>
+ </div>
+</dialog>
 
 <!-- Máquina -->
 <dialog id="dlg-eq" aria-labelledby="eq-tit">
@@ -352,7 +405,7 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.4.0"></script>
-<script src="app.js?v=0.4.0"></script>
+<script src="shp.js?v=0.5.0"></script>
+<script src="app.js?v=0.5.0"></script>
 </body>
 </html>
