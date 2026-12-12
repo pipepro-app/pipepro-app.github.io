@@ -10,6 +10,7 @@ const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const API_PUBLICADA = 'https://script.google.com/macros/s/AKfycbyB1m-yuLdxI7Bszkbej-3gBXykCKzyH4bB0q09Aj89yQALcfHZxkqtTvucsMQqFYXmvA/exec';
 let api = pegar('pp_api', '') || (local ? '/api' : API_PUBLICADA);
 let sess = pegar('pp_sessao', null);
+if (sess?.usuario && 'crea' in sess.usuario) { delete sess.usuario.crea; guardar('pp_sessao', sess); } // CREA saiu do app (0.7.1)
 let fila = [];
 
 const $ = id => document.getElementById(id);
@@ -214,7 +215,7 @@ const pill = pend => pend ? '<span class="pill pend">Aguarda sinal</span>' : '<s
 function abrirInicio() {
   const u = sess.usuario;
   $('ola').textContent = 'Olá, ' + (u.nome || u.email).split(' ')[0];
-  $('papel').textContent = u.papel === 'admin' ? 'Administrador · vê todos os produtores' : (u.crea ? 'CREA ' + u.crea : 'Agrônomo');
+  $('papel').textContent = u.papel === 'admin' ? 'Administrador · vê todos os produtores' : 'Agrônomo';
   $('tit-lista').textContent = u.papel === 'admin' ? 'Todos os produtores' : 'Meus produtores';
   base = { ...BASE_VAZIA(), ...(pegar(chaveDados(), null) || { produtores: pegar('pp_prod_' + u.id, []) }) };
   geo = {};
@@ -393,7 +394,7 @@ document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('clic
 }));
 
 // ---------- lista de produtores ----------
-const campos = { nome: 'p-nome', cpf_cnpj: 'p-cpf', telefone: 'p-tel', email: 'p-email', municipio: 'p-mun', uf: 'p-uf' };
+const campos = { nome: 'p-nome', telefone: 'p-tel', email: 'p-email', municipio: 'p-mun', uf: 'p-uf' };
 let editando = null;
 function abrirDialogo(p) {
   editando = p || null;
@@ -435,7 +436,7 @@ function desenharProdutor() {
 
   const tel = p.telefone ? `<a href="tel:${esc(String(p.telefone).replace(/[^\d+]/g, ''))}">${esc(p.telefone)}</a>` : '';
   const mail = p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '';
-  $('pr-dados').innerHTML = [['CPF/CNPJ', esc(p.cpf_cnpj)], ['Telefone', tel], ['E-mail', mail], ['Município', esc([p.municipio, p.uf].filter(Boolean).join(' / '))]]
+  $('pr-dados').innerHTML = [['Telefone', tel], ['E-mail', mail], ['Município', esc([p.municipio, p.uf].filter(Boolean).join(' / '))]]
     .map(([k, x]) => `<dt>${k}</dt><dd>${x || '–'}</dd>`).join('') + (p._pend ? '<dt></dt><dd>' + pill(true) + '</dd>' : '');
 
   const faz = v.fazendas.filter(f => f.produtor_id === p.id).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
@@ -1493,12 +1494,12 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
   cabecalho();
   doc.texto(M, y + 18, R.p.nome, { tam: 20, negrito: true, cor: C.navy });
   y += 26;
-  const sub = [[R.p.municipio, R.p.uf].filter(Boolean).join(' / '), R.p.cpf_cnpj ? 'CPF/CNPJ ' + R.p.cpf_cnpj : ''].filter(Boolean).join(' · ');
+  const sub = [R.p.municipio, R.p.uf].filter(Boolean).join(' / ');
   if (sub) { doc.texto(M, y + 10, sub, { tam: 9.5, cor: C.mut }); y += 16; }
   y += 8;
   const periodo = R.de === R.ate ? diaBR(R.de) : diaBR(R.de) + ' a ' + diaBR(R.ate);
   const fazTxt = R.fazId ? nomeFaz(R.fazId) : (R.usadas.size ? [...R.usadas].map(nomeFaz).filter(Boolean).join(', ') : R.fazendas.map(f => f.nome).join(', '));
-  const info = [[R.visita ? 'Visita' : 'Período da visita', R.visita ? diaBR(diaDe(R.visita.dia)) + (R.de !== R.ate || R.de !== diaDe(R.visita.dia) ? ' (registros de ' + periodo + ')' : '') : periodo], ['Fazenda', fazTxt || '–'], ['Agrônomo responsável', (u.nome || u.email) + (u.crea ? ' · CREA ' + u.crea : '')], ['Emitido em', dataBR(new Date()) + ' às ' + horaBR(new Date())]];
+  const info = [[R.visita ? 'Visita' : 'Período da visita', R.visita ? diaBR(diaDe(R.visita.dia)) + (R.de !== R.ate || R.de !== diaDe(R.visita.dia) ? ' (registros de ' + periodo + ')' : '') : periodo], ['Fazenda', fazTxt || '–'], ['Agrônomo responsável', (u.nome || u.email)], ['Emitido em', dataBR(new Date()) + ' às ' + horaBR(new Date())]];
   const colW = (LW - 24) / 2;
   const linhasInfo = [info.slice(0, 2), info.slice(2)];
   const altInfo = 2 * 38 + 14;
@@ -1670,7 +1671,7 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
   const cx = M + LW / 2;
   doc.linha(cx - 120, y, cx + 120, y, { cor: C.texto, espessura: 0.6 });
   doc.texto(cx, y + 14, u.nome || u.email, { tam: 10, negrito: true, alinhar: 'centro' });
-  doc.texto(cx, y + 27, 'Engenheiro(a) agrônomo(a)' + (u.crea ? ' · CREA ' + u.crea : ''), { tam: 8.5, cor: C.mut, alinhar: 'centro' });
+  doc.texto(cx, y + 27, 'Engenheiro(a) agrônomo(a)', { tam: 8.5, cor: C.mut, alinhar: 'centro' });
 
   // rodapé com número das páginas
   const n = doc.paginas.length;
