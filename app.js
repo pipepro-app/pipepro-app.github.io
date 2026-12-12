@@ -131,11 +131,12 @@ $('btn-sair').addEventListener('click', async () => {
 const CFG_PADRAO = {
   tec_piloto_rtk: 25, tec_piloto_outro: 12, tec_monitor_plantio: 15, tec_corte_secao: 15, tec_taxa_variavel: 15, tec_telemetria: 15, tec_sensores: 15,
   pot_area: 25, pot_produtividade: 25, pot_solo_relevo: 20, pot_frota: 15, pot_abertura: 15,
-  faixas_tecnologia: '0:Básico;30:Inicial;55:Intermediário;80:Avançado', faixas_potencial: '0:Baixo;40:Médio;70:Alto'
+  faixas_tecnologia: '0:Básico;30:Inicial;55:Intermediário;80:Avançado', faixas_potencial: '0:Baixo;40:Médio;70:Alto',
+  tol_rolagem_cm: 2, tol_offset_antena_cm: 1, tol_passe_a_passe_cm: 2.5, tol_sementes_m_pct: 5, tol_espac_aceitaveis_pct: 90, tol_adubo_pct: 5
 };
 let cfg = { ...CFG_PADRAO, ...(pegar('pp_cfg', null) || {}) };
 let cfgLida = false;
-const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [] });
+const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [] });
 let base = BASE_VAZIA();
 let geo = {}; // contorno de cada talhão (fica no IndexedDB: pode passar do limite do localStorage)
 let erros = [];
@@ -169,10 +170,10 @@ const idb = (() => {
 const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade' };
-const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao' };
+const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes' };
 const regDe = item => item?.dados?.[REG[item.acao]];
-const nomeReg = r => r?.nome || r?.nome_arquivo || '';
+const nomeReg = r => r?.nome || r?.nome_arquivo || r?.apelido || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
 
 function enfileirar(acao, registro) {
   const item = { acao, dados: { [REG[acao]]: registro }, criado_em: new Date().toISOString() };
@@ -185,7 +186,8 @@ function enfileirar(acao, registro) {
 
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
-  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])] };
+  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])],
+    equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])] };
   fila.forEach(f => {
     if (f.acao === 'salvarPropriedade') { // o envio novo substitui os talhões da fazenda
       const r = regDe(f);
@@ -291,7 +293,7 @@ async function sincronizar() {
     const r = await chamar('listarTudo');
     const novoGeo = {};
     const talhoes = (r.talhoes || []).map(x => { novoGeo[x.id] = x.contorno; const { contorno, ...resto } = x; return resto; });
-    base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes };
+    base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [] };
     geo = novoGeo;
     guardar(chaveDados(), base);
     idb.guardar(chaveGeo(), geo).catch(() => { });
@@ -299,6 +301,7 @@ async function sincronizar() {
       const c = await chamar('config');
       cfg = { ...CFG_PADRAO, ...c.config };
       guardar('pp_cfg', c.config);
+      if (c.marcas?.length) { marcasMonitor = c.marcas; guardar('pp_marcas', c.marcas); }
       cfgLida = true;
     }
   } catch (e) {
@@ -335,12 +338,13 @@ addEventListener('popstate', e => {
   if (!sess) return;
   const st = e.state || {};
   if (st.tela === 'tela-produtor' && st.id) { prodAtual = st.id; mostrar('tela-produtor'); desenharProdutor(); }
-  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp') history.back(); // não reabre formulários pelo "avançar"
+  else if (st.tela === 'tela-perfil' || st.tela === 'tela-shp' || st.tela === 'tela-cal') history.back(); // não reabre formulários pelo "avançar"
   else { prodAtual = null; mostrar('tela-inicio'); desenhar(); }
 });
 document.querySelectorAll('[data-voltar]').forEach(b => b.addEventListener('click', () => {
   if (b.closest('#tela-perfil') && fichaMexida && !window.confirm?.('Descartar esta avaliação?')) return;
   if (b.closest('#tela-shp')) importacao = null;
+  if (b.closest('#tela-cal') && calMexida && !window.confirm?.('Descartar esta calibração?')) return;
   history.back();
 }));
 
@@ -418,6 +422,7 @@ function desenharProdutor() {
       ${det ? `<div class="cartao perfil-det">${det}</div>` : '<div class="perfil-det"></div>'}`;
   }
   desenharPropriedade(p, v);
+  desenharCalibracoes(p, v);
   $('perfil-hist').innerHTML = perfis.length > 1 ? `<div class="hist"><h3>Avaliações anteriores</h3><ul class="lista">${perfis.slice(1).map(x =>
     `<li><span>${esc(dataBR(x.data))}</span><span class="num">Tec ${esc(x.nota_tecnologia)} · Pot ${esc(x.nota_potencial)}</span></li>`).join('')}</ul></div>` : '';
   avisos();
@@ -831,6 +836,401 @@ $('f-shp').addEventListener('submit', async e => {
   }
 });
 const semExtras = f => { const { _pend, ...r } = f; return r; };
+
+// ---------- máquinas e calibrações ----------
+const TIPOS_EQ = [['trator', 'Trator'], ['semeadora', 'Semeadora'], ['pulverizador', 'Pulverizador'], ['colhedora', 'Colhedora'], ['outro', 'Outro']];
+const MARCAS_PILOTO = ['Trimble', 'John Deere', 'Topcon', 'IntelliView', 'Outra', 'Sem piloto'];
+const TIPOS_CAL = [
+  ['piloto', 'Piloto automático', 'rolagem, offset da antena, passe a passe'],
+  ['semeadora', 'Semeadora', 'sementes por metro, espaçamento, adubo'],
+  ['passadas', 'Precisão das passadas', 'distância medida entre passadas vizinhas']
+];
+const CAL_DA_MAQUINA = { trator: ['piloto', 'passadas'], pulverizador: ['piloto', 'passadas'], colhedora: ['piloto', 'passadas'], semeadora: ['semeadora', 'passadas'], outro: ['piloto', 'semeadora', 'passadas'] };
+// Mesma tabela do servidor (CALIB no Code.gs): [parâmetro, nome, unidade, regra, chave da tolerância, padrão]
+const CALIB = {
+  piloto: [
+    ['rolagem', 'Erro de rolagem', 'cm', 'abs', 'tol_rolagem_cm', 2],
+    ['offset_antena', 'Offset da antena', 'cm', 'abs', 'tol_offset_antena_cm', 1],
+    ['passe_a_passe', 'Erro passe a passe', 'cm', 'abs', 'tol_passe_a_passe_cm', 2.5],
+    ['altura_antena', 'Altura da antena', 'm', 'info', '', '']
+  ],
+  semeadora: [
+    ['sementes_m', 'Sementes por metro', 'sem/m', 'pct', 'tol_sementes_m_pct', 5],
+    ['espac_aceitaveis', 'Espaçamentos aceitáveis', '%', 'min', 'tol_espac_aceitaveis_pct', 90],
+    ['falhas', 'Falhas', '%', 'info', '', ''],
+    ['duplos', 'Duplos', '%', 'info', '', ''],
+    ['adubo_kg_ha', 'Adubo', 'kg/ha', 'pct', 'tol_adubo_pct', 5],
+    ['profundidade', 'Profundidade das sementes', 'cm', 'info', '', '']
+  ],
+  passadas: []
+};
+const RESULTADO = { aprovado: ['Aprovado', 'ok'], ajustar: ['Ajustar', 'ajustar'], registrado: ['Registrado', 'reg'] };
+// Nome de cada ajuste no monitor de cada marca (aba MarcasPiloto; estes valem até a primeira sincronização)
+let marcasMonitor = pegar('pp_marcas', null) || [
+  ['Trimble', 'rolagem', 'Calibração de rolagem (roll)'], ['Trimble', 'offset_antena', 'Offset lateral da antena'], ['Trimble', 'altura_antena', 'Altura da antena'],
+  ['John Deere', 'rolagem', 'Compensação de terreno (TCM)'], ['John Deere', 'offset_antena', 'Offsets da máquina'], ['John Deere', 'altura_antena', 'Altura do receptor StarFire'],
+  ['Topcon', 'rolagem', 'Calibração do sensor de inclinação'], ['Topcon', 'offset_antena', 'Offset da antena'], ['Topcon', 'altura_antena', 'Altura da antena'],
+  ['IntelliView', 'rolagem', 'Calibração de terreno (IntelliSteer)'], ['IntelliView', 'offset_antena', 'Offset da antena'], ['IntelliView', 'altura_antena', 'Altura da antena']
+].map(([marca, parametro_padrao, nome_no_monitor]) => ({ marca, parametro_padrao, nome_no_monitor }));
+const nomeNoMonitor = (marca, it) => marcasMonitor.find(m => m.marca === marca && m.parametro_padrao === it[0])?.nome_no_monitor || it[1];
+
+const fmtN = n => n === '' || n === null || n === undefined || isNaN(Number(n)) ? '–' : Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const comUn = (n, un) => fmtN(n) + (un === '%' ? '%' : ' ' + un);
+const ativa = e => e.ativo !== false && !/^(false|falso)$/i.test(String(e.ativo));
+const pillRes = (res, pend) => pend ? pill(true) : `<span class="pill ${RESULTADO[res]?.[1] || 'reg'}">${RESULTADO[res]?.[0] || 'Registrado'}</span>`;
+const nomeTipoCal = t => TIPOS_CAL.find(x => x[0] === t)?.[1] || t;
+const nomeTipoEq = t => TIPOS_EQ.find(x => x[0] === t)?.[1] || t;
+
+/** Mesma conta do servidor (avaliarCalibracao_ no Code.gs). Valores vazios ficam de fora. */
+function avaliarCalibracao(tipo, medicoes, passadas, c) {
+  const num = v => { if (v === '' || v === null || v === undefined) return ''; const x = typeof v === 'number' ? v : numero(v); if (!isFinite(x)) throw new Error('nan'); return x; };
+  const meds = [];
+  (CALIB[tipo] || []).forEach(it => {
+    const m = medicoes.find(x => x.parametro === it[0]);
+    if (!m) return;
+    let antes, depois, alvo = '';
+    try { antes = num(m.antes); depois = num(m.depois); if (it[3] === 'pct') alvo = num(m.alvo); }
+    catch (e) { throw new Error('Confira o valor de ' + (m.nome || it[1]).toLowerCase() + ': use só números (ex.: 1,5).'); }
+    if (antes === '' && depois === '') return;
+    const tol = it[3] === 'info' ? '' : (isFinite(numero(c[it[4]])) ? numero(c[it[4]]) : it[5]);
+    const v = depois !== '' ? depois : antes;
+    let ok = '', tolerancia = '';
+    if (it[3] === 'abs') { ok = Math.abs(v) <= tol + 1e-9; tolerancia = '≤ ' + comUn(tol, it[2]); }
+    if (it[3] === 'min') { ok = v >= tol - 1e-9; tolerancia = '≥ ' + comUn(tol, it[2]); }
+    if (it[3] === 'pct') {
+      if (!(alvo > 0)) throw new Error('Informe o alvo de ' + it[1].toLowerCase() + '.');
+      ok = Math.abs(v - alvo) / alvo * 100 <= tol + 1e-9; tolerancia = '± ' + comUn(tol, '%') + ' do alvo';
+    }
+    meds.push({ parametro: it[0], nome: m.nome || it[1], alvo, antes, depois, unidade: it[2], tolerancia, ok });
+  });
+  const pas = [];
+  const tolP = isFinite(numero(c.tol_passe_a_passe_cm)) ? numero(c.tol_passe_a_passe_cm) : 2.5;
+  passadas.forEach(x => {
+    const med = numero(x.medido_cm);
+    if (String(x.medido_cm ?? '').trim() === '') return;
+    if (!(med >= 0)) throw new Error('Confira a distância da passada ' + (pas.length + 1) + ': use só números.');
+    const plan = numero(x.planejado_cm);
+    if (!(plan > 0)) throw new Error('Informe a distância planejada entre as passadas.');
+    const desvio = Math.round((med - plan) * 100) / 100;
+    pas.push({ passada_n: pas.length + 1, planejado_cm: plan, medido_cm: med, desvio_cm: desvio, ok: Math.abs(desvio) <= tolP + 1e-9 });
+  });
+  const avaliados = meds.filter(m => m.ok !== '').concat(pas);
+  const resultado = !avaliados.length ? 'registrado' : avaliados.every(m => m.ok === true) ? 'aprovado' : 'ajustar';
+  return { medicoes: meds, passadas: pas, resultado };
+}
+
+// campos da máquina: os mesmos no cadastro avulso e dentro da calibração
+function montarCamposEq(caixa, pre) {
+  const sinais = ['', ...SINAIS].map(s => `<option value="${esc(s)}">${s ? esc(s) : 'Não informar'}</option>`).join('');
+  caixa.innerHTML = `
+    <p class="dica">Tipo</p>
+    <div class="chips" role="radiogroup" aria-label="Tipo da máquina">${TIPOS_EQ.map(([v, n]) => `<label><input type="radio" name="${pre}-tipo" value="${v}"><span>${n}</span></label>`).join('')}</div>
+    <label for="${pre}-apelido">Nome da máquina</label><input id="${pre}-apelido" data-eq="apelido" maxlength="60" placeholder="ex.: Trator 2" autocomplete="off">
+    <label for="${pre}-modelo">Marca e modelo</label><input id="${pre}-modelo" data-eq="modelo" maxlength="80" placeholder="ex.: John Deere 7230J" autocomplete="off">
+    <div data-so="piloto">
+      <label for="${pre}-marca">Marca do piloto</label><select id="${pre}-marca" data-eq="marca_piloto">${MARCAS_PILOTO.map(m => `<option>${esc(m)}</option>`).join('')}</select>
+      <div class="dupla2">
+        <div><label for="${pre}-monitor">Monitor</label><input id="${pre}-monitor" data-eq="monitor" maxlength="60" placeholder="ex.: GFX-750" autocomplete="off"></div>
+        <div><label for="${pre}-receptor">Receptor</label><input id="${pre}-receptor" data-eq="receptor" maxlength="60" placeholder="ex.: NAV-900" autocomplete="off"></div>
+      </div>
+      <label for="${pre}-sinal">Sinal de correção</label><select id="${pre}-sinal" data-eq="sinal_correcao">${sinais}</select>
+    </div>
+    <div data-so="semeadora" class="dupla2">
+      <div><label for="${pre}-linhas">Nº de linhas</label><input id="${pre}-linhas" data-eq="n_linhas" inputmode="numeric" autocomplete="off"></div>
+      <div><label for="${pre}-espac">Espaçamento (cm)</label><input id="${pre}-espac" data-eq="espacamento_cm" inputmode="decimal" autocomplete="off"></div>
+    </div>`;
+  caixa.addEventListener('change', e => { if (e.target.name === pre + '-tipo') mostrarCamposEq(caixa, pre); });
+}
+function mostrarCamposEq(caixa, pre) {
+  const tipo = caixa.querySelector(`input[name="${pre}-tipo"]:checked`)?.value;
+  caixa.querySelector('[data-so=piloto]').hidden = !tipo || tipo === 'semeadora';
+  caixa.querySelector('[data-so=semeadora]').hidden = tipo !== 'semeadora';
+}
+function preencherEq(caixa, pre, e) {
+  caixa.querySelectorAll(`input[name="${pre}-tipo"]`).forEach(i => { i.checked = i.value === (e?.tipo || 'trator'); });
+  caixa.querySelectorAll('[data-eq]').forEach(i => {
+    const v = e?.[i.dataset.eq];
+    if (i.tagName === 'SELECT') i.value = [...i.options].some(o => o.value === v) ? v : i.options[0].value;
+    else i.value = v ?? '';
+  });
+  mostrarCamposEq(caixa, pre);
+}
+function lerEq(caixa, pre) {
+  const e = { tipo: caixa.querySelector(`input[name="${pre}-tipo"]:checked`)?.value || '' };
+  caixa.querySelectorAll('[data-eq]').forEach(i => { e[i.dataset.eq] = i.value.trim(); });
+  if (e.tipo === 'semeadora') { e.marca_piloto = ''; e.monitor = ''; e.receptor = ''; e.sinal_correcao = ''; }
+  else { e.n_linhas = ''; e.espacamento_cm = ''; }
+  return e;
+}
+function errosEq(e) {
+  if (!e.tipo) return 'Escolha o tipo da máquina.';
+  if (!e.apelido) return 'Dê um nome para a máquina (ex.: Trator 2).';
+  const n = numero(e.n_linhas), s = numero(e.espacamento_cm);
+  if (e.n_linhas && !(n >= 0 && n <= 200)) return 'Confira o número de linhas.';
+  if (e.espacamento_cm && !(s >= 0 && s <= 500)) return 'Confira o espaçamento entre linhas (em cm).';
+  return '';
+}
+const resumoEq = e => [nomeTipoEq(e.tipo), e.modelo, e.tipo === 'semeadora'
+  ? [e.n_linhas ? e.n_linhas + ' linhas' : '', e.espacamento_cm ? fmtN(numero(e.espacamento_cm)) + ' cm' : ''].filter(Boolean).join(' × ')
+  : [e.marca_piloto && e.marca_piloto !== 'Sem piloto' && !String(e.modelo || '').includes(e.marca_piloto) ? 'piloto ' + e.marca_piloto : '', e.receptor].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+
+function desenharCalibracoes(p, v) {
+  const eqs = v.equipamentos.filter(e => e.produtor_id === p.id && ativa(e)).sort((a, b) => String(a.apelido).localeCompare(String(b.apelido), 'pt-BR', { numeric: true }));
+  const cals = v.calibracoes.filter(c => c.produtor_id === p.id).sort((a, b) => new Date(b.data) - new Date(a.data));
+  const ultima = {};
+  cals.forEach(c => { if (!ultima[c.equipamento_id]) ultima[c.equipamento_id] = c; });
+  $('lista-eq').innerHTML = eqs.map(e => {
+    const u = ultima[e.id];
+    return `<li data-eq="${esc(e.id)}" tabindex="0" role="button"><div class="lin"><b>${esc(e.apelido)}</b>${e._pend ? pill(true) : u ? pillRes(u.resultado) : ''}</div>
+      <small>${esc(resumoEq(e))}${u ? ' · calibrada em ' + esc(dataBR(u.data)) : ' · sem calibração'}</small></li>`;
+  }).join('');
+  $('n-eq').textContent = eqs.length ? String(eqs.length) : '';
+  $('vazio-eq').hidden = eqs.length > 0;
+  const todas = Object.fromEntries(v.equipamentos.map(e => [e.id, e]));
+  $('cal-hist').innerHTML = cals.length ? `<div class="cab-lista"><h2>Calibrações</h2><span class="cont">${cals.length}</span></div>
+    <ul class="lista" id="lista-cal">${cals.map(c => `<li data-cal="${esc(c.id)}" tabindex="0" role="button">
+      <div class="lin"><b>${esc(todas[c.equipamento_id]?.apelido || 'Máquina')}</b>${pillRes(c.resultado, c._pend)}</div>
+      <small>${esc(dataBR(c.data))} · ${esc(nomeTipoCal(c.tipo))}${c.talhao_id ? ' · ' + esc(v.talhoes.find(t => t.id === c.talhao_id)?.nome || 'talhão') : ''}</small></li>`).join('')}</ul>` : '';
+}
+
+// cadastro avulso de máquina (aba Calibração)
+let eqEditando = null;
+montarCamposEq($('eq-campos'), 'eq');
+function abrirEquip(e) {
+  eqEditando = e || null;
+  $('eq-tit').textContent = e ? 'Editar máquina' : 'Nova máquina';
+  preencherEq($('eq-campos'), 'eq', e);
+  $('eq-remover').hidden = !e;
+  $('msg-eq').textContent = '';
+  $('dlg-eq').showModal();
+}
+$('btn-eq').addEventListener('click', () => abrirEquip(null));
+$('eq-cancelar').addEventListener('click', () => $('dlg-eq').close());
+const abrirEqItem = li => { const e = visao().equipamentos.find(x => x.id === li.dataset.eq); if (e) abrirEquip(e); };
+$('lista-eq').addEventListener('click', e => { const li = e.target.closest('li[data-eq]'); if (li) abrirEqItem(li); });
+$('lista-eq').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('li[data-eq]'); if (li) { e.preventDefault(); abrirEqItem(li); } } });
+$('f-eq').addEventListener('submit', e => {
+  e.preventDefault();
+  const eq = { ...(eqEditando ? semExtras(eqEditando) : {}), ...lerEq($('eq-campos'), 'eq'), id: eqEditando?.id || uuid(), produtor_id: prodAtual, ativo: true };
+  const erro = errosEq(eq);
+  if (erro) { $('msg-eq').textContent = erro; return; }
+  $('dlg-eq').close();
+  enfileirar('salvarEquipamento', eq);
+});
+$('eq-remover').addEventListener('click', () => {
+  if (!eqEditando || !window.confirm?.('Tirar "' + eqEditando.apelido + '" da lista? As calibrações dela continuam no histórico.')) return;
+  $('dlg-eq').close();
+  enfileirar('salvarEquipamento', { ...semExtras(eqEditando), ativo: false });
+});
+
+// detalhe de uma calibração
+function verCalibracao(id) {
+  const v = visao();
+  const c = v.calibracoes.find(x => x.id === id);
+  if (!c) return;
+  const e = v.equipamentos.find(x => x.id === c.equipamento_id);
+  const t = v.talhoes.find(x => x.id === c.talhao_id), f = v.fazendas.find(x => x.id === c.fazenda_id);
+  $('calv-tit').textContent = nomeTipoCal(c.tipo) + ' · ' + (e?.apelido || 'Máquina');
+  $('calv-sub').innerHTML = [esc(dataBR(c.data)), esc([f?.nome, t?.nome].filter(Boolean).join(' · ')), pillRes(c.resultado, c._pend)].filter(Boolean).join(' · ');
+  const st = ok => ok === true ? '<i class="st ok">dentro</i>' : ok === false ? '<i class="st fora">fora</i>' : '';
+  let html = '';
+  if (c.medicoes?.length) html += `<table class="tab-med"><thead><tr><th>Item</th><th>Antes</th><th>Depois</th><th>Tol.</th></tr></thead><tbody>${c.medicoes.map(m => `
+    <tr class="${m.ok === false ? 'fora' : ''}"><td>${esc(m.nome)}${m.alvo !== '' && m.alvo !== undefined ? `<small>alvo ${esc(comUn(m.alvo, m.unidade))}</small>` : ''}</td>
+    <td>${esc(m.antes === '' ? '–' : comUn(m.antes, m.unidade))}</td><td>${esc(m.depois === '' ? '–' : comUn(m.depois, m.unidade))}</td><td>${esc(m.tolerancia || '–')} ${st(m.ok)}</td></tr>`).join('')}</tbody></table>`;
+  if (c.passadas?.length) html += `<table class="tab-med"><thead><tr><th>Passada</th><th>Medido</th><th>Desvio</th><th></th></tr></thead><tbody>${c.passadas.map(x => `
+    <tr class="${x.ok === false ? 'fora' : ''}"><td>${esc(x.passada_n)}</td><td>${esc(comUn(x.medido_cm, 'cm'))}</td><td>${esc((x.desvio_cm > 0 ? '+' : '') + comUn(x.desvio_cm, 'cm'))}</td><td>${st(x.ok)}</td></tr>`).join('')}</tbody></table>
+    <p class="nota">Planejado: ${esc(comUn(c.passadas[0].planejado_cm, 'cm'))} entre passadas · tolerância ± ${esc(comUn(cfg.tol_passe_a_passe_cm, 'cm'))}</p>`;
+  if (c.obs) html += `<p class="obs-cal"><b>Observação:</b> ${esc(c.obs)}</p>`;
+  $('calv-corpo').innerHTML = html;
+  $('dlg-cal').showModal();
+}
+$('calv-fechar').addEventListener('click', () => $('dlg-cal').close());
+$('cal-hist').addEventListener('click', e => { const li = e.target.closest('li[data-cal]'); if (li) verCalibracao(li.dataset.cal); });
+$('cal-hist').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('li[data-cal]'); if (li) { e.preventDefault(); verCalibracao(li.dataset.cal); } } });
+
+// ---------- tela de calibração ----------
+let calEq = null, calTipo = null, calMexida = false;
+montarCamposEq($('cal-campos-eq'), 'ceq');
+const NOVA = '__nova';
+
+function abrirCalibracao() {
+  const v = visao();
+  const p = v.produtores.find(x => x.id === prodAtual);
+  if (!p) return;
+  const eqs = v.equipamentos.filter(e => e.produtor_id === p.id && ativa(e)).sort((a, b) => String(a.apelido).localeCompare(String(b.apelido), 'pt-BR', { numeric: true }));
+  const cals = v.calibracoes.filter(c => c.produtor_id === p.id).sort((a, b) => new Date(b.data) - new Date(a.data));
+  calEq = cals.find(c => eqs.some(e => e.id === c.equipamento_id))?.equipamento_id || eqs[0]?.id || NOVA;
+  $('cal-eqs').innerHTML = eqs.map(e => `<label><input type="radio" name="cal-eq" value="${esc(e.id)}"><span>${esc(e.apelido)}</span></label>`).join('')
+    + `<label><input type="radio" name="cal-eq" value="${NOVA}"><span>+ Nova máquina</span></label>`;
+  preencherEq($('cal-campos-eq'), 'ceq', null);
+  const faz = v.fazendas.filter(f => f.produtor_id === p.id).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  $('cal-faz').innerHTML = '<option value="">Não informar</option>' + faz.map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('');
+  $('cal-faz').value = faz.some(f => f.id === fazProp) ? fazProp : faz[0]?.id || '';
+  talhoesCal();
+  const hoje = new Date();
+  $('cal-data').value = new Date(hoje - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $('cal-obs').value = '';
+  $('msg-cal').textContent = '';
+  $('cal-quem').textContent = p.nome;
+  calTipo = null;
+  calMexida = false;
+  $('cal-medicoes').dataset.tipo = '';
+  escolherEq(calEq);
+  history.pushState({ tela: 'tela-cal' }, '');
+  mostrar('tela-cal');
+  scrollTo(0, 0);
+}
+$('btn-calibrar').addEventListener('click', abrirCalibracao);
+
+function talhoesCal() {
+  const ts = visao().talhoes.filter(t => t.fazenda_id === $('cal-faz').value).sort(ordemNome);
+  $('cal-talhao').innerHTML = '<option value="">Não informar</option>' + ts.map(t => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join('');
+  $('cal-talhao').disabled = !ts.length;
+}
+$('cal-faz').addEventListener('change', talhoesCal);
+
+function eqDaCal() {
+  if (calEq === NOVA) return lerEq($('cal-campos-eq'), 'ceq');
+  return visao().equipamentos.find(e => e.id === calEq) || null;
+}
+
+function escolherEq(id) {
+  calEq = id;
+  document.querySelectorAll('#cal-eqs input').forEach(i => { i.checked = i.value === id; });
+  $('cal-novo').hidden = id !== NOVA;
+  tiposCal();
+}
+
+function tiposCal() {
+  const e = eqDaCal();
+  const ok = CAL_DA_MAQUINA[e?.tipo] || CAL_DA_MAQUINA.outro;
+  if (!ok.includes(calTipo)) calTipo = ok[0];
+  $('cal-tipos').innerHTML = TIPOS_CAL.filter(([k]) => ok.includes(k)).map(([k, nome, sub]) =>
+    `<label><input type="radio" name="cal-tipo" value="${k}"${k === calTipo ? ' checked' : ''}><span><b>${nome}<small>${sub}</small></b></span></label>`).join('');
+  montarMedicoes();
+}
+
+function montarMedicoes() {
+  const e = eqDaCal();
+  const caixa = $('cal-medicoes');
+  const tinha = caixa.dataset.tipo === calTipo ? lerCal() : null; // trocar a marca não apaga o que já foi digitado
+  if (calTipo === 'passadas') {
+    $('cal-dica').textContent = 'Meça no campo a distância entre passadas vizinhas (de marca a marca, ou entre as linhas da emenda) e compare com a planejada.';
+    const plan = e?.tipo === 'semeadora' && numero(e.espacamento_cm) > 0 ? String(e.espacamento_cm).replace('.', ',') : '';
+    caixa.innerHTML = `<label for="cal-plan">Distância planejada entre passadas (cm)</label>
+      <input id="cal-plan" inputmode="decimal" autocomplete="off" placeholder="ex.: 910" value="${esc(plan)}">
+      <ol class="passadas" id="cal-passadas">${Array.from({ length: 5 }, (_, i) => linhaPassada(i + 1)).join('')}</ol>
+      <button type="button" class="btn-linha" id="cal-mais">+ Passada</button>`;
+    $('cal-mais').onclick = () => {
+      const ol = $('cal-passadas');
+      if (ol.children.length >= 200) return;
+      ol.insertAdjacentHTML('beforeend', linhaPassada(ol.children.length + 1));
+      ol.lastElementChild.querySelector('input').focus();
+    };
+  } else {
+    const marca = e?.marca_piloto;
+    $('cal-dica').textContent = calTipo === 'piloto'
+      ? 'Valores lidos no monitor ou medidos com trena. Preencha só o que mediu; sem o "depois", vale o "antes".' + (marca && MARCAS_PILOTO.slice(0, 4).includes(marca) ? ' Nomes como aparecem no monitor ' + marca + '.' : '')
+      : 'Preencha só o que mediu. Sementes e adubo são comparados com o alvo da regulagem.';
+    caixa.innerHTML = CALIB[calTipo].map(it => {
+      const nome = calTipo === 'piloto' ? nomeNoMonitor(marca, it) : it[1];
+      const un = it[2];
+      const tol = it[3] === 'info' ? 'só registra' : it[3] === 'abs' ? '≤ ' + comUn(cfg[it[4]] ?? it[5], un) : it[3] === 'min' ? '≥ ' + comUn(cfg[it[4]] ?? it[5], un) : '± ' + comUn(cfg[it[4]] ?? it[5], '%') + ' do alvo';
+      const campo = (k, rot) => `<label>${rot}<input data-k="${k}" inputmode="decimal" autocomplete="off" aria-label="${esc(nome + ': ' + rot)}"></label>`;
+      return `<div class="med" data-p="${it[0]}" data-nome="${esc(nome)}">
+        <div class="med-cab"><b>${esc(nome)}</b><span class="tol">${esc(tol)}</span><i class="st" data-st></i></div>
+        <div class="med-campos${it[3] === 'pct' ? ' tres' : ''}">${it[3] === 'pct' ? campo('alvo', 'Alvo (' + un + ')') : ''}${campo('antes', 'Antes (' + un + ')')}${campo('depois', 'Depois (' + un + ')')}</div></div>`;
+    }).join('');
+  }
+  caixa.dataset.tipo = calTipo;
+  if (tinha) {
+    tinha.medicoes.forEach(m => { const d = caixa.querySelector(`.med[data-p="${m.parametro}"]`); if (d) d.querySelectorAll('input[data-k]').forEach(i => { i.value = m[i.dataset.k] || ''; }); });
+    if (tinha.passadas.length) {
+      $('cal-plan').value = tinha.passadas[0].planejado_cm;
+      const ol = $('cal-passadas');
+      while (ol.children.length < tinha.passadas.length) ol.insertAdjacentHTML('beforeend', linhaPassada(ol.children.length + 1));
+      tinha.passadas.forEach((x, i) => { ol.children[i].querySelector('input').value = x.medido_cm; });
+    }
+  }
+  atualizarCal();
+}
+const linhaPassada = n => `<li><span>${n}</span><input data-k="medido" inputmode="decimal" autocomplete="off" aria-label="Passada ${n}: distância medida em cm" placeholder="cm"><i class="st" data-st></i></li>`;
+
+function lerCal() {
+  const medicoes = [...document.querySelectorAll('#cal-medicoes .med')].map(d => {
+    const m = { parametro: d.dataset.p, nome: d.dataset.nome };
+    d.querySelectorAll('input[data-k]').forEach(i => { m[i.dataset.k] = i.value.trim(); });
+    return m;
+  });
+  const plan = $('cal-plan')?.value.trim() || '';
+  const passadas = [...document.querySelectorAll('#cal-passadas input')].map(i => ({ planejado_cm: plan, medido_cm: i.value.trim() }));
+  return { medicoes, passadas };
+}
+
+/** Recalcula o resultado e marca cada item dentro/fora da tolerância enquanto o agrônomo digita. */
+function atualizarCal() {
+  const { medicoes, passadas } = lerCal();
+  const res = $('cal-res');
+  let r;
+  try { r = avaliarCalibracao(calTipo, medicoes, passadas, cfg); }
+  catch (e) { res.className = 'resultado'; res.innerHTML = `<b>–</b><span>${esc(e.message)}</span>`; return null; }
+  const st = (el, ok) => { if (!el) return; el.textContent = ok === true ? 'dentro' : ok === false ? 'fora' : ''; el.className = 'st' + (ok === true ? ' ok' : ok === false ? ' fora' : ''); };
+  document.querySelectorAll('#cal-medicoes .med').forEach(d => st(d.querySelector('[data-st]'), r.medicoes.find(m => m.parametro === d.dataset.p)?.ok));
+  let k = 0;
+  document.querySelectorAll('#cal-passadas li').forEach(li => {
+    const vazio = !li.querySelector('input').value.trim();
+    const x = vazio ? null : r.passadas[k++];
+    const el = li.querySelector('[data-st]');
+    st(el, x?.ok);
+    if (x) el.textContent = (x.desvio_cm > 0 ? '+' : '') + fmtN(x.desvio_cm);
+  });
+  const fora = r.medicoes.filter(m => m.ok === false).length + r.passadas.filter(x => !x.ok).length;
+  const n = r.medicoes.length + r.passadas.length;
+  const [nome, cls] = RESULTADO[r.resultado];
+  res.className = 'resultado ' + (n ? cls : '');
+  res.innerHTML = !n ? '<b>–</b><span>Preencha as medições</span>'
+    : `<b>${nome}</b><span>${r.resultado === 'aprovado' ? 'Tudo dentro da tolerância' : r.resultado === 'ajustar' ? (fora === 1 ? '1 item fora da tolerância' : fora + ' itens fora da tolerância') : 'Itens sem tolerância: só registra'}</span>`;
+  return r;
+}
+$('f-cal').addEventListener('input', e => {
+  calMexida = true;
+  if (e.target.closest('#cal-campos-eq')) return;
+  atualizarCal();
+});
+$('f-cal').addEventListener('change', e => {
+  if (e.target.name === 'cal-eq') escolherEq(e.target.value);
+  else if (e.target.name === 'ceq-tipo') tiposCal();
+  else if (e.target.name === 'cal-tipo') { calTipo = e.target.value; montarMedicoes(); }
+  else if (e.target.dataset.eq === 'marca_piloto') montarMedicoes();
+});
+
+$('f-cal').addEventListener('submit', e => {
+  e.preventDefault();
+  const msg = $('msg-cal');
+  msg.textContent = '';
+  let eq = eqDaCal();
+  if (calEq === NOVA) {
+    const erro = errosEq(eq);
+    if (erro) { msg.textContent = erro; $('cal-novo').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    eq = { ...eq, id: uuid(), produtor_id: prodAtual, ativo: true };
+  }
+  if (!eq) { msg.textContent = 'Escolha a máquina.'; return; }
+  const { medicoes, passadas } = lerCal();
+  let r;
+  try { r = avaliarCalibracao(calTipo, medicoes, passadas, cfg); } catch (x) { msg.textContent = x.message; return; }
+  if (!r.medicoes.length && !r.passadas.length) { msg.textContent = 'Preencha pelo menos uma medição.'; $('cal-medicoes').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  const dia = $('cal-data').value;
+  const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const data = !dia || dia === hoje ? new Date() : new Date(dia + 'T12:00:00');
+  if (calEq === NOVA) enfileirar('salvarEquipamento', eq);
+  enfileirar('salvarCalibracao', {
+    id: uuid(), produtor_id: prodAtual, equipamento_id: eq.id, tipo: calTipo, fazenda_id: $('cal-faz').value, talhao_id: $('cal-talhao').value,
+    data: data.toISOString(), agronomo_id: sess.usuario.id, obs: $('cal-obs').value.trim(), ...r
+  });
+  calMexida = false;
+  abaAtual = 'calib';
+  history.back();
+});
 
 // ---------- rede ----------
 function rede() {

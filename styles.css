@@ -184,3 +184,52 @@ dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-fil
 .marcar{display:flex!important;gap:10px;align-items:flex-start;margin:4px 0 8px!important;cursor:pointer}
 .marcar input{width:22px;height:22px;accent-color:var(--g);flex:none;margin:0}
 #tela-produtor .msg{color:var(--red)}
+
+/* máquinas e calibrações */
+.form-dlg select{width:100%;min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:10px 12px;font-size:16px;background:var(--card);color:var(--ink)}
+.form-dlg.ficha .dica{margin-top:4px}
+.link.perigo{color:var(--red);text-decoration-color:#ff8a7a88;margin-top:6px}
+.pill.ok{background:#8fdd3c26;color:var(--g)}
+.pill.ajustar{background:#ff8a7a26;color:var(--red)}
+.pill.reg{background:#9aabd226;color:var(--mut)}
+.cal-hist{margin-top:22px}
+.cal-novo{margin-top:6px;padding-top:4px;border-top:1px dashed var(--line2)}
+#cal-tipos span b{display:block;font-weight:700}
+#cal-tipos span small{display:block;font-weight:500;color:var(--mut);font-size:13px;margin-top:2px}
+#cal-dica{clear:both;margin:0 0 8px}
+.med{border-top:1px solid var(--line);padding:10px 0 4px}
+.med:first-child{border-top:0;padding-top:0}
+.med-cab{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.med-cab b{flex:1 1 60%;font-size:15px}
+.med-cab .tol{color:var(--mut);font-size:13px;white-space:nowrap}
+.med-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px}
+.med-campos.tres{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ficha .med-campos label{margin:4px 0 0;font-size:13px;color:var(--mut)}
+.ficha .med-campos input{margin-top:4px;text-align:center;font-weight:700}
+.st{font-style:normal;font-size:12px;font-weight:800;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.st:empty{display:none}
+.st.ok{background:#8fdd3c26;color:var(--g)}
+.st.fora{background:#ff8a7a26;color:var(--red)}
+.passadas{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+.passadas li{display:grid;grid-template-columns:32px minmax(0,1fr) 70px;gap:10px;align-items:center}
+.passadas li>span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--bg2);border:1px solid var(--line2);font-weight:700;font-size:14px}
+.ficha .passadas input{text-align:center;font-weight:700}
+.passadas .st{justify-self:start}
+.resultado{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:2px 2px 0}
+.resultado b{font:700 24px Poppins,Barlow,sans-serif;color:var(--mut)}
+.resultado span{color:var(--mut);font-weight:600}
+.resultado.ok b{color:var(--g)}
+.resultado.ajustar b{color:var(--red)}
+.calv-sub{color:var(--mut);margin:2px 0 12px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.tab-med{width:100%;border-collapse:collapse;font-size:14px;margin:0 0 12px}
+.tab-med th{text-align:left;color:var(--mut);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 4px;border-bottom:1px solid var(--line2)}
+.tab-med td{padding:8px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.tab-med td small{display:block;color:var(--mut)}
+.tab-med tr.fora td{color:#ffc4bb}
+.tab-med .st{display:inline-block;margin-top:2px}
+.obs-cal{margin:0 0 8px;font-size:15px}
+.obs-cal b{color:var(--mut)}
+#dlg-cal,#dlg-eq{overflow:auto}
+.ficha fieldset>legend+*{clear:both}
+.abas button{flex:1 0 auto;padding:0 9px;font-size:15px}
+.chips label,.opcoes label,.checks label,.niveis label{position:relative}
