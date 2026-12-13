@@ -1109,6 +1109,34 @@ $('f-obs').addEventListener('submit', async e => {
   } finally { botao.disabled = false; }
 });
 
+// ---------- ver a senha enquanto digita ----------
+const OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const OLHO_RISCADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7c2 0 3.7.7 5.1 1.6M22 12s-3.6 7-10 7c-2 0-3.7-.7-5.1-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
+document.querySelectorAll('input[type=password]').forEach(inp => {
+  const caixa = document.createElement('div');
+  caixa.className = 'senha-caixa';
+  inp.before(caixa);
+  caixa.append(inp);
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'ver-senha';
+  const pintar = () => {
+    const vendo = inp.type === 'text';
+    b.innerHTML = vendo ? OLHO_RISCADO : OLHO;
+    b.setAttribute('aria-label', vendo ? 'Ocultar senha' : 'Mostrar senha');
+    b.setAttribute('aria-pressed', String(vendo));
+  };
+  b.addEventListener('click', () => {
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+    pintar();
+    inp.focus({ preventScroll: true });
+  });
+  // volta a esconder ao enviar, para a senha não ficar à vista
+  inp.form?.addEventListener('submit', () => { inp.type = 'password'; pintar(); });
+  pintar();
+  caixa.append(b);
+});
+
 // ---------- visitas: lista do que fazer (checklist) ----------
 // O agrônomo abre a visita com o que pretende fazer, marca no campo o que fez, e a lista entra no relatório.
 const SUGESTOES_PADRAO = 'Avaliar o perfil do produtor;Calibrar o piloto automático;Calibrar a semeadora;Medir a precisão das passadas;Vistoriar os talhões;Verificar a irrigação;Tirar fotos da lavoura;Passar as recomendações ao produtor';
