@@ -20,9 +20,12 @@ button{cursor:pointer}
 
 /* telas de entrada: a arte do login fica no fundo, o formulário logo abaixo do logo */
 .entrada{--w:min(100vw,520px,64svh);min-height:100%;max-width:var(--w);margin:0 auto;color:#fff;display:flex;flex-direction:column;
- background:#020b26 url(img/fundo-login.webp) center calc(var(--w) * -0.2) / var(--w) auto no-repeat;
+ /* bordas da arte esfumadas no azul da página: ao rolar (teclado aberto, elástico do iPhone) não aparece corte */
+ background:linear-gradient(90deg, #020b26, #020b2600 7%, #020b2600 93%, #020b26) no-repeat,
+  linear-gradient(#020b26, #020b2600 calc(var(--w) * .14), #020b2600 calc(var(--w) * 1.5), #020b26 calc(var(--w) * 1.94)) no-repeat,
+  #020b26 url(img/fundo-login.webp) center calc(var(--w) * -0.2) / var(--w) auto no-repeat;
  padding:calc(var(--w) * .85) 22px max(24px,env(safe-area-inset-bottom))}
-body:has(.entrada:not([hidden])){background:#020b26}
+html:has(.entrada:not([hidden])),body:has(.entrada:not([hidden])){background:#020b26;overscroll-behavior:none}
 .entrada form,.entrada>.ajuda{position:relative}
 .entrada form{background:#04113599;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid #ffffff14;border-radius:20px;padding:6px 16px 16px}
 .entrada h1{font-size:22px;font-weight:700;text-align:center;margin-bottom:14px}
