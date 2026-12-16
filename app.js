@@ -1516,7 +1516,7 @@ $('btn-visita').addEventListener('click', () => abrirVisita(null));
 // Ele espera no IndexedDB (pdf_<id>) e sobe pela fila para Clientes / produtor / Relatórios no Drive.
 const COR_PDF = { navy: '#020b26', azul: '#16357a', verde: '#8fdd3c', verdeEsc: '#3f7d16', texto: '#1d2433', mut: '#5d6878', linha: '#d5dbe4', zebra: '#f4f6f9',
   fora: '#b42318', foraFundo: '#fdecea', ok: '#23753a', okFundo: '#e4f4e6', laranja: '#c96a12' };
-const PARTES_REL = [['plano', 'Plano da visita', 'objetivo e checklist'], ['perfil', 'Perfil do produtor', 'notas e tecnologia'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['calibracoes', 'Calibrações', 'medições e resultado'],
+const PARTES_REL = [['plano', 'Plano da visita', 'objetivo e checklist'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['calibracoes', 'Calibrações', 'medições e resultado'],
   ['observacoes', 'Observações', 'texto e local'], ['fotos', 'Fotos', 'da visita, calibrações e observações']];
 const p2 = n => String(n).padStart(2, '0');
 const diaLocal = d => { const x = new Date(d); return isNaN(x) ? '' : x.getFullYear() + '-' + p2(x.getMonth() + 1) + '-' + p2(x.getDate()); };
@@ -1583,7 +1583,7 @@ async function prepararFotos(lista, aviso) {
   return prontas;
 }
 async function logoParaPdf() {
-  const img = await abrirImagem(await (await fetch('img/logo-pipepro.png')).blob());
+  const img = await abrirImagem(await (await fetch('img/logo-relatorio.png')).blob()); // logo pipeBR, branca: vai sobre o azul do cabeçalho
   const c = document.createElement('canvas');
   c.width = (img.width || img.naturalWidth) * 2; c.height = (img.height || img.naturalHeight) * 2;
   const g = c.getContext('2d');
@@ -1652,7 +1652,7 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
   const cabecalho = () => {
     doc.retangulo(0, 0, doc.W, 58, { preench: C.navy });
     doc.retangulo(0, 58, doc.W, 3, { preench: C.verde });
-    if (logoImg) doc.imagem(logoImg, M, 14, 30 * logo.w / logo.h, 30);
+    if (logoImg) doc.imagem(logoImg, M, 12, 34 * logo.w / logo.h, 34);
     else doc.texto(M, 36, 'pipePRO', { tam: 18, negrito: true, cor: '#ffffff' });
     doc.texto(doc.W - M, 28, 'Relatório de visita técnica', { tam: 11, negrito: true, cor: '#ffffff', alinhar: 'dir' });
     doc.texto(doc.W - M, 42, R.p.nome, { tam: 8.5, cor: '#b8c4d9', alinhar: 'dir' });
@@ -1803,29 +1803,6 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
     gradeFotos(R.fotosVisita);
   }
 
-  // perfil
-  if (partes.perfil && R.perfil) {
-    const pf = R.perfil, r = pf.respostas || {};
-    titulo('Perfil do produtor', 80);
-    const nw = (LW - 12) / 2;
-    [['Tecnologia embarcada', pf.nota_tecnologia, pf.nivel_tecnologia], ['Potencial', pf.nota_potencial, pf.classe_potencial]].forEach(([k, n, f], i) => {
-      const x = M + i * (nw + 12), nota = Math.max(0, Math.min(100, Number(n) || 0));
-      doc.retangulo(x, y, nw, 54, { preench: C.zebra, raio: 8 });
-      doc.texto(x + 12, y + 16, k.toUpperCase(), { tam: 6.8, negrito: true, cor: C.mut });
-      doc.texto(x + 12, y + 38, String(n ?? '–'), { tam: 18, negrito: true, cor: C.navy });
-      doc.texto(x + 14 + PipePdf.largura(String(n ?? '–'), 18, true), y + 38, '/100  ' + (f || ''), { tam: 9, negrito: true, cor: C.verdeEsc });
-      doc.retangulo(x + 12, y + 44, nw - 24, 4, { preench: '#dde3ea', raio: 2 });
-      if (nota) doc.retangulo(x + 12, y + 44, (nw - 24) * nota / 100, 4, { preench: C.verdeEsc, raio: 2 });
-    });
-    y += 64;
-    const fr = r.frota || {};
-    const linhas = [['Culturas', (r.culturas || []).join(', ')], ['Frota', FROTA.filter(([k]) => fr[k] > 0).map(([k, nome]) => fr[k] + ' ' + nome.toLowerCase()).join(', ')],
-      ['Piloto automático', PILOTO_TXT[r.piloto] ? [PILOTO_TXT[r.piloto], r.piloto_marca, r.sinal].filter(Boolean).join(' · ') : ''],
-      ['Tecnologias', TEC.filter(([k]) => r[k]).map(([, nome]) => nome.toLowerCase()).join(', ')]].filter(([, x]) => x);
-    linhas.forEach(([k, x]) => { precisa(14); doc.texto(M, y + 9.5, k + ':', { tam: 9, negrito: true, cor: C.texto }); const ini = y; texto(x, { x: M + 100, larg: LW - 100, tam: 9 }); y = Math.max(y, ini + 13); });
-    texto('Avaliação de ' + dataBR(pf.data) + '.', { tam: 7.5, cor: C.mut });
-  }
-
   // mapa
   if (partes.mapa) {
     const destaque = R.talhoesVisitados;
@@ -1954,7 +1931,6 @@ function contarRel() {
   $('rel-conta').innerHTML = `<b>${diaBR(de)}${de !== ate ? ' a ' + diaBR(ate) : ''}:</b> ${esc([pl(R.cals.length, 'calibração', 'calibrações'), pl(R.obs.length, 'observação', 'observações'), pl(R.nFotos, 'foto', 'fotos')].join(' · '))}`;
   const pend = [...R.cals, ...R.obs].some(r => r._pend);
   $('rel-pend').hidden = !pend;
-  document.querySelector('#rel-partes input[value=perfil]').closest('label').hidden = !R.perfil;
   document.querySelector('#rel-partes input[value=plano]').closest('label').hidden = !R.visita;
   document.querySelector('#rel-partes input[value=mapa]').closest('label').hidden = !talhoesDe(prodAtual, R.v).length;
   return R;
@@ -2027,7 +2003,7 @@ $('f-rel').addEventListener('submit', async e => {
   const R = contarRel(), msg = $('msg-rel');
   if (!R) return;
   const partes = partesRel();
-  if (!R.cals.length && !R.obs.length && !$('rel-texto').value.trim() && !(partes.perfil && R.perfil) && !(partes.plano && R.visita) && !(partes.fotos && R.fotosVisita.length)) {
+  if (!R.cals.length && !R.obs.length && !$('rel-texto').value.trim() && !(partes.plano && R.visita) && !(partes.fotos && R.fotosVisita.length)) {
     msg.textContent = 'Não há calibrações nem observações neste período. Escolha outro período ou escreva as considerações finais.';
     return;
   }
