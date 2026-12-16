@@ -172,7 +172,7 @@ const idb = (() => {
 const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio', salvarVisita: 'visita', apagarVisita: 'visita', apagarArquivo: 'arquivo' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio', salvarVisita: 'visita', apagarVisita: 'visita', apagarArquivo: 'arquivo', apagarTalhao: 'talhao' };
 const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos', salvarRelatorio: 'relatorios', salvarVisita: 'visitas' };
 const regDe = item => item?.dados?.[REG[item.acao]];
 const nomeReg = r => r?.nome || r?.nome_arquivo || r?.titulo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.checklist ? 'visita de ' + diaBR(diaDe(r.dia)) : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
@@ -198,6 +198,7 @@ function visao() {
       v.talhoes = v.talhoes.filter(fica).concat(r.talhoes.map(x => ({ ...x, fazenda_id: r.fazenda_id, produtor_id: r.produtor_id, arquivo_id: r.id, _pend: true })));
       return;
     }
+    if (f.acao === 'apagarTalhao') { const id = regDe(f).id; v.talhoes = v.talhoes.filter(x => x.id !== id); return; }
     if (f.acao === 'apagarVisita') { const id = regDe(f).id; v.visitas = v.visitas.filter(x => x.id !== id); return; }
     if (f.acao === 'apagarArquivo') { const id = regDe(f).id; v.arquivos = v.arquivos.filter(x => x.id !== id); v.talhoes = v.talhoes.filter(x => x.arquivo_id !== id); return; }
     const reg = regDe(f), l = v[LISTA[f.acao]];
@@ -588,7 +589,7 @@ const MARCAS = ['Trimble', 'John Deere', 'Topcon', 'IntelliView', 'Outra'];
 const SINAIS = ['RTK (base ou rede)', 'Satélite pago (RTX, StarFire, TopNET)', 'Gratuito (SBAS / EGNOS)', 'Não sabe'];
 const TEC = [['monitor_plantio', 'Monitor de plantio'], ['corte_secao', 'Corte de seção / linha'], ['taxa_variavel', 'Taxa variável'], ['telemetria', 'Telemetria e mapas de colheita'], ['sensores', 'Drone, estação meteorológica, sensores']];
 const POT = [
-  ['area', 'Área total e área irrigável', '', ['Até 300 ha', '300 a 1.000 ha', '1.000 a 3.000 ha', 'Acima de 3.000 ha']],
+  ['area', 'Área total e área irrigável', '', ['Até 300 ha', '300 a 1.000 ha', '1.000 a 3.000 ha']], // a última faixa vale o peso todo (acima de 3.000 também marca ela)
   ['produtividade', 'Produtividade', 'comparada à média da região', ['Abaixo da média', 'Na média', 'Acima da média', 'Mais de 20% acima']],
   ['solo_relevo', 'Solo e relevo', 'para sistematização da área', ['Pouco favorável', 'Regular', 'Favorável', 'Muito favorável']],
   ['frota', 'Frota e infraestrutura', '', ['Insuficiente', 'Básica', 'Boa', 'Completa e moderna']],
@@ -607,7 +608,7 @@ function calcularNotas(r, c) {
   if (r.piloto === 'rtk') tec += n(c.tec_piloto_rtk, 25); else if (r.piloto === 'sem_rtk') tec += n(c.tec_piloto_outro, 12);
   TEC.forEach(([k]) => { if (r[k]) tec += n(c['tec_' + k], 15); });
   let pot = 0;
-  POT.forEach(([k]) => { pot += n(c['pot_' + k], 0) * (Number(r['pot_' + k]) || 0) / 3; });
+  POT.forEach(([k, , , niveis]) => { const max = niveis.length - 1; pot += n(c['pot_' + k], 0) * Math.min(Number(r['pot_' + k]) || 0, max) / max; });
   tec = Math.max(0, Math.min(100, Math.round(tec)));
   pot = Math.max(0, Math.min(100, Math.round(pot)));
   return { nota_tecnologia: tec, nivel_tecnologia: faixa(tec, c.faixas_tecnologia), nota_potencial: pot, classe_potencial: faixa(pot, c.faixas_potencial) };
@@ -648,13 +649,13 @@ function abrirAvaliacao() {
   $('pf-marca').value = MARCAS.includes(r.piloto_marca) ? r.piloto_marca : MARCAS[0];
   $('pf-sinal').value = SINAIS.includes(r.sinal) ? r.sinal : SINAIS[0];
   f.querySelectorAll('input[name=tec]').forEach(i => { i.checked = !!r[i.value]; });
-  POT.forEach(([k]) => f.querySelectorAll(`input[name=pot_${k}]`).forEach(i => { i.checked = r['pot_' + k] !== undefined && String(r['pot_' + k]) === i.value; }));
+  POT.forEach(([k, , , niveis]) => f.querySelectorAll(`input[name=pot_${k}]`).forEach(i => { i.checked = r['pot_' + k] !== undefined && String(Math.min(Number(r['pot_' + k]), niveis.length - 1)) === i.value; }));
   $('pf-obs').value = '';
   // sugestão de área a partir das fazendas cadastradas
   const area = v.fazendas.filter(x => x.produtor_id === p.id).reduce((s, x) => s + (numero(x.area_total_ha) || 0), 0);
   const sug = $('pf-pot').querySelector('[data-sug=area]');
   if (area > 0) {
-    const nivel = area < 300 ? 0 : area < 1000 ? 1 : area < 3000 ? 2 : 3;
+    const nivel = area < 300 ? 0 : area < 1000 ? 1 : 2;
     sug.textContent = 'Fazendas cadastradas somam ' + ha(area) + '.';
     sug.hidden = false;
     if (r.pot_area === undefined) f.querySelector(`input[name=pot_area][value="${nivel}"]`).checked = true;
@@ -779,9 +780,10 @@ function desenharMapa(caixa, talhoes, opcoes = {}) {
   if (opcoes.aoTocar) caixa.querySelector('svg').addEventListener('click', e => { const p = e.target.closest('path[data-t]'); if (p) opcoes.aoTocar(p.dataset.t); });
 }
 
-function itemTalhao(t, sel) {
+function itemTalhao(t, sel, apagavel) {
   const extra = [t.cultura, ha(Number(t.area_ha) || 0)].filter(Boolean).join(' · ');
-  return `<li data-t="${esc(t.id)}" class="${sel ? 'sel' : ''}" tabindex="0" role="button"><div class="lin"><b>${esc(t.nome)}</b><span class="num">${esc(extra)}</span></div></li>`;
+  return `<li data-t="${esc(t.id)}" class="${sel ? 'sel' : ''}" tabindex="0" role="button"><div class="lin"><b>${esc(t.nome)}</b><span class="num">${esc(extra)}</span></div>
+    ${apagavel ? `<button type="button" class="link perigo apagar-t" data-apagar-talhao="${esc(t.id)}">Apagar este talhão</button>` : ''}</li>`;
 }
 const ordemNome = (a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR', { numeric: true });
 
@@ -815,7 +817,8 @@ function desenharPropriedade(p, v) {
       <small>${esc([nDe(a) + (nDe(a) === 1 ? ' talhão' : ' talhões'), a.area_total_ha !== '' && a.area_total_ha !== undefined ? ha(Number(a.area_total_ha) || 0) : '', a.enviado_em ? dataBR(a.enviado_em) : ''].filter(Boolean).join(' · '))}${a.drive_url_zip ? ` · <a href="${esc(a.drive_url_zip)}" target="_blank" rel="noopener">no Drive</a>` : ''}</small>
       <button type="button" class="link perigo" data-apagar-arq="${esc(a.id)}">Apagar este shapefile</button></li>`).join('')}</ul>` : ''}
     <div class="cab-lista"><h2>Talhões</h2><span class="cont">${ts.length}</span></div>
-    <ul class="lista talhoes" id="prop-lista">${ts.map(x => itemTalhao(x, x.id === talhaoSel)).join('')}</ul>`;
+    <ul class="lista talhoes" id="prop-lista">${ts.map(x => itemTalhao(x, x.id === talhaoSel, true)).join('')}</ul>
+    <p class="nota">Toque num talhão (na lista ou no mapa) para destacar e, se quiser, apagar só ele.</p>`;
   if ($('prop-arqs')) $('prop-arqs').onclick = e => { const b = e.target.closest('[data-apagar-arq]'); if (b) apagarShapefile(arqs.find(a => a.id === b.dataset.apagarArq)); };
   const redesenharMapa = () => desenharMapa($('prop-mapa'), ts, { selecionado: talhaoSel, aoTocar: selecionar, ponto: pontoEu });
   $('prop-onde').onclick = ondeEstou;
@@ -826,7 +829,25 @@ function desenharPropriedade(p, v) {
     document.querySelector('#prop-lista li.sel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   requestAnimationFrame(redesenharMapa);
-  $('prop-lista').onclick = e => { const li = e.target.closest('li[data-t]'); if (li) { selecionar(li.dataset.t); $('prop-mapa').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+  $('prop-lista').onclick = e => {
+    const ap = e.target.closest('[data-apagar-talhao]');
+    if (ap) { apagarTalhao(ts.find(x => x.id === ap.dataset.apagarTalhao)); return; }
+    const li = e.target.closest('li[data-t]'); if (li) { selecionar(li.dataset.t); $('prop-mapa').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+}
+/** Tira um talhão só. Se ele ainda espera sinal dentro de um shapefile novo, sai desse envio. */
+function apagarTalhao(t) {
+  if (!t || !window.confirm?.('Apagar o talhão "' + t.nome + '"? Calibrações e observações já feitas nele continuam salvas.')) return;
+  talhaoSel = null;
+  const item = fila.find(f => f.acao === 'salvarPropriedade' && regDe(f)?.id === t.arquivo_id);
+  if (item) {
+    const prop = regDe(item);
+    prop.talhoes = prop.talhoes.filter(x => x.id !== t.id);
+    if (!prop.talhoes.length) { fila.splice(fila.indexOf(item), 1); idb.apagar('zip_' + prop.id).catch(() => { }); }
+    guardar(chaveFila(), fila);
+    redesenhar();
+    return;
+  }
+  enfileirar('apagarTalhao', { id: t.id, produtor_id: t.produtor_id || prodAtual });
 }
 /** Tira um shapefile e os talhões dele. Se ainda não subiu, só sai da fila. */
 function apagarShapefile(a) {
@@ -1254,7 +1275,7 @@ function desenharVisitas(p, v) {
       <div class="lin"><div><small class="cat">Visita em aberto</small><b>${esc(diaBR(diaDe(x.dia)))}${nomeF(x.fazenda_id) ? ' · ' + esc(nomeF(x.fazenda_id)) : ''}</b></div>${x._pend ? pill(true) : ''}</div>
       ${x.objetivo ? `<p class="obj">${esc(x.objetivo)}</p>` : ''}
       ${n ? `<div class="prog"><span>${f} de ${n} ${n === 1 ? 'item feito' : 'itens feitos'}</span><div class="barra-n"><i style="width:${(f / n * 100).toFixed(0)}%"></i></div></div>
-      <ul class="check-lista">${x.checklist.map(it => `<li><label><input type="checkbox" data-item="${esc(it.id)}"${it.feito ? ' checked' : ''}><span>${esc(it.texto)}</span></label>${it.nota ? `<small>${esc(it.nota)}</small>` : ''}</li>`).join('')}</ul>`
+      <ul class="check-lista">${x.checklist.map(it => `<li><label><input type="checkbox" data-item="${esc(it.id)}"${it.feito ? ' checked' : ''}><span>${esc(it.texto)}</span></label>${it.nota ? `<small>${esc(it.nota)}</small>` : ''}${tipoCalItem(it.texto) !== null ? `<button type="button" class="btn-cal-item" data-cal-item="${esc(it.id)}">${it.feito ? '+ Outra calibração' : 'Anotar calibração'}</button>` : ''}</li>`).join('')}</ul>`
       : '<p class="nota">Sem itens na lista. Toque em Editar para montar.</p>'}
       ${miniaturas(fotosDaVisita(x.id, v))}
       <div class="vis-bts"><button type="button" class="btn-s" data-vis-editar>Editar</button><button type="button" class="btn-s" data-vis-foto>+ Foto</button><button type="button" class="btn-s" data-vis-fim>Concluir</button>
@@ -1272,12 +1293,18 @@ function desenharVisitas(p, v) {
   $('vazio-vis').hidden = vs.length > 0;
 }
 const fotosDaVisita = (id, v = visao()) => v.fotos.filter(f => f.ref_tipo === 'visita' && f.ref_id === id).sort((a, b) => new Date(a.tirada_em) - new Date(b.tirada_em));
+/** Item da lista que é calibração: devolve o tipo ('' = escolher na tela), ou null se não for. */
+const tipoCalItem = txt => /calibr|passadas/i.test(txt) ? (/piloto/i.test(txt) ? 'piloto' : /semead|plantad/i.test(txt) ? 'semeadora' : /passada/i.test(txt) ? 'passadas' : '') : null;
+const calsDaVisita = (visId, v = visao()) => v.calibracoes.filter(c => c.visita_id === visId);
 const salvarVisitaJa = vis => enfileirar('salvarVisita', { ...semExtras(vis), checklist: vis.checklist || [] });
 $('vis-abertas').addEventListener('change', e => {
   const cx = e.target.closest('input[data-item]'), card = e.target.closest('[data-vis]');
   if (!cx || !card) return;
   const vis = visao().visitas.find(x => x.id === card.dataset.vis);
   if (!vis) return;
+  const item = vis.checklist.find(it => it.id === cx.dataset.item);
+  // marcar um item de calibração abre a calibração para anotar os fatores; ele fica feito quando ela for salva
+  if (cx.checked && item && tipoCalItem(item.texto) !== null) { cx.checked = false; abrirCalibracao({ tipo: tipoCalItem(item.texto), visita: vis, itemId: item.id }); return; }
   salvarVisitaJa({ ...vis, checklist: vis.checklist.map(it => it.id === cx.dataset.item ? { ...it, feito: cx.checked } : it) });
 });
 $('vis-abertas').addEventListener('click', e => {
@@ -1285,6 +1312,8 @@ $('vis-abertas').addEventListener('click', e => {
   if (!card) return;
   const vis = visao().visitas.find(x => x.id === card.dataset.vis);
   if (!vis) return;
+  const bc = e.target.closest('[data-cal-item]');
+  if (bc) { const item = vis.checklist.find(it => it.id === bc.dataset.calItem); if (item) abrirCalibracao({ tipo: tipoCalItem(item.texto), visita: vis, itemId: item.id }); return; }
   if (e.target.closest('[data-vis-editar]')) abrirVisita(vis);
   if (e.target.closest('[data-vis-foto]')) { abrirVisita(vis); const i = $('vis-foto-in'); i.value = ''; i.click(); } // abre a visita já com a câmera/galeria
   const fim = e.target.closest('[data-vis-fim]'), comRel = e.target.closest('[data-vis-concluir]');
@@ -1461,7 +1490,7 @@ function dadosRelatorio(prodId, de, ate, fazId, v, visId) {
   const p = v.produtores.find(x => x.id === prodId);
   const noPeriodo = r => { const d = diaLocal(r.data); return d && d >= de && d <= ate && (!fazId || r.fazenda_id === fazId); };
   const ordem = (a, b) => new Date(a.data) - new Date(b.data);
-  const cals = v.calibracoes.filter(c => c.produtor_id === prodId && noPeriodo(c)).sort(ordem).map((c, i) => ({ ...c, rotulo: 'C' + (i + 1) }));
+  const cals = v.calibracoes.filter(c => c.produtor_id === prodId && (noPeriodo(c) || (visId && c.visita_id === visId))).sort(ordem).map((c, i) => ({ ...c, rotulo: 'C' + (i + 1) }));
   const obs = v.observacoes.filter(o => o.produtor_id === prodId && noPeriodo(o)).sort(ordem).map((o, i) => ({ ...o, rotulo: 'O' + (i + 1) }));
   const fotosDe = (tipo, id) => v.fotos.filter(f => f.ref_tipo === tipo && f.ref_id === id).sort((a, b) => new Date(a.tirada_em) - new Date(b.tirada_em));
   const perfil = v.perfis.filter(x => x.produtor_id === prodId && diaLocal(x.data) <= ate).sort((a, b) => new Date(b.data) - new Date(a.data))[0] || null;
@@ -2027,7 +2056,7 @@ $('rel-lista').addEventListener('click', async e => {
 const TIPOS_EQ = [['trator', 'Trator'], ['semeadora', 'Semeadora'], ['pulverizador', 'Pulverizador'], ['colhedora', 'Colhedora'], ['outro', 'Outro']];
 const MARCAS_PILOTO = ['Trimble', 'John Deere', 'Topcon', 'IntelliView', 'Outra', 'Sem piloto'];
 const TIPOS_CAL = [
-  ['piloto', 'Piloto automático', 'rolagem, offset da antena, passe a passe'],
+  ['piloto', 'Piloto automático', 'rolagem / passe a passe, offset e altura da antena'],
   ['semeadora', 'Semeadora', 'sementes por metro, espaçamento, adubo'],
   ['passadas', 'Precisão das passadas', 'distância medida entre passadas vizinhas']
 ];
@@ -2035,10 +2064,9 @@ const CAL_DA_MAQUINA = { trator: ['piloto', 'passadas'], pulverizador: ['piloto'
 // Mesma tabela do servidor (CALIB no Code.gs): [parâmetro, nome, unidade, regra, chave da tolerância, padrão]
 const CALIB = {
   piloto: [
-    ['rolagem', 'Erro de rolagem', 'cm', 'abs', 'tol_rolagem_cm', 2],
+    ['rolagem', 'Erro de rolagem / passe a passe', 'cm', 'abs', 'tol_rolagem_cm', 2],
     ['offset_antena', 'Offset da antena', 'cm', 'abs', 'tol_offset_antena_cm', 1],
-    ['passe_a_passe', 'Erro passe a passe', 'cm', 'abs', 'tol_passe_a_passe_cm', 2.5],
-    ['altura_antena', 'Altura da antena', 'm', 'info', '', '']
+    ['altura_antena', 'Altura da antena', 'cm', 'info', '', '']
   ],
   semeadora: [
     ['sementes_m', 'Sementes por metro', 'sem/m', 'pct', 'tol_sementes_m_pct', 5],
@@ -2238,16 +2266,22 @@ $('cal-hist').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key 
 
 // ---------- tela de calibração ----------
 let calEq = null, calTipo = null, calMexida = false;
+let calVis = null; // { id, itemId }: calibração aberta por um item da lista da visita
 montarCamposEq($('cal-campos-eq'), 'ceq');
 const NOVA = '__nova';
 
-function abrirCalibracao() {
+function abrirCalibracao(opc) {
+  if (!opc || opc instanceof Event) opc = {};
   const v = visao();
   const p = v.produtores.find(x => x.id === prodAtual);
   if (!p) return;
   const eqs = v.equipamentos.filter(e => e.produtor_id === p.id && ativa(e)).sort((a, b) => String(a.apelido).localeCompare(String(b.apelido), 'pt-BR', { numeric: true }));
   const cals = v.calibracoes.filter(c => c.produtor_id === p.id).sort((a, b) => new Date(b.data) - new Date(a.data));
   calEq = cals.find(c => eqs.some(e => e.id === c.equipamento_id))?.equipamento_id || eqs[0]?.id || NOVA;
+  // aberta pela visita: já escolhe uma máquina que faz esse tipo de calibração
+  const serve = e => (CAL_DA_MAQUINA[e.tipo] || CAL_DA_MAQUINA.outro).includes(opc.tipo);
+  if (opc.tipo && !eqs.some(e => e.id === calEq && serve(e))) calEq = eqs.find(serve)?.id || NOVA;
+  calVis = opc.visita ? { id: opc.visita.id, itemId: opc.itemId, dia: opc.visita.dia } : null;
   $('cal-eqs').innerHTML = eqs.map(e => `<label><input type="radio" name="cal-eq" value="${esc(e.id)}"><span>${esc(e.apelido)}</span></label>`).join('')
     + `<label><input type="radio" name="cal-eq" value="${NOVA}"><span>+ Nova máquina</span></label>`;
   preencherEq($('cal-campos-eq'), 'ceq', null);
@@ -2257,8 +2291,8 @@ function abrirCalibracao() {
   $('cal-data').value = new Date(hoje - hoje.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   $('cal-obs').value = '';
   $('msg-cal').textContent = '';
-  $('cal-quem').textContent = p.nome;
-  calTipo = null;
+  $('cal-quem').textContent = p.nome + (calVis ? ' · visita de ' + diaBR(diaDe(calVis.dia)) : '');
+  calTipo = opc.tipo || null;
   calMexida = false;
   $('cal-medicoes').dataset.tipo = '';
   escolherEq(calEq);
@@ -2318,7 +2352,7 @@ function montarMedicoes() {
       const tol = it[3] === 'info' ? 'só registra' : it[3] === 'abs' ? '≤ ' + comUn(cfg[it[4]] ?? it[5], un) : it[3] === 'min' ? '≥ ' + comUn(cfg[it[4]] ?? it[5], un) : '± ' + comUn(cfg[it[4]] ?? it[5], '%') + ' do alvo';
       const campo = (k, rot) => `<label>${rot}<input data-k="${k}" inputmode="decimal" autocomplete="off" aria-label="${esc(nome + ': ' + rot)}"></label>`;
       return `<div class="med" data-p="${it[0]}" data-nome="${esc(nome)}">
-        <div class="med-cab"><b>${esc(nome)}</b><span class="tol">${esc(tol)}</span><i class="st" data-st></i></div>
+        <div class="med-cab"><b>${esc(nome)}${nome !== it[1] ? `<small class="med-sub">${esc(it[1])}</small>` : ''}</b><span class="tol">${esc(tol)}</span><i class="st" data-st></i></div>
         <div class="med-campos${it[3] === 'pct' ? ' tres' : ''}">${it[3] === 'pct' ? campo('alvo', 'Alvo (' + un + ')') : ''}${campo('antes', 'Antes (' + un + ')')}${campo('depois', 'Depois (' + un + ')')}</div></div>`;
     }).join('');
   }
@@ -2399,18 +2433,26 @@ $('f-cal').addEventListener('submit', async e => {
   let r;
   try { r = avaliarCalibracao(calTipo, medicoes, passadas, cfg); } catch (x) { msg.textContent = x.message; return; }
   if (!r.medicoes.length && !r.passadas.length) { msg.textContent = 'Preencha pelo menos uma medição.'; $('cal-medicoes').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (!(fotosTela.cal || []).length) { msg.textContent = 'Tire pelo menos uma foto da calibração para salvar.'; $('cal-fotos').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const dia = $('cal-data').value;
   const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const data = !dia || dia === hoje ? new Date() : new Date(dia + 'T12:00:00');
   if (calEq === NOVA) enfileirar('salvarEquipamento', eq);
   const loc = dadosLocal('cal'), id = uuid();
   enfileirar('salvarCalibracao', {
-    id, produtor_id: prodAtual, equipamento_id: eq.id, tipo: calTipo, ...loc,
+    id, visita_id: calVis?.id || '', produtor_id: prodAtual, equipamento_id: eq.id, tipo: calTipo, ...loc,
     data: data.toISOString(), agronomo_id: sess.usuario.id, obs: $('cal-obs').value.trim(), ...r
   });
   const falhou = await salvarFotos('cal', 'calibracao', id, loc);
+  // veio de um item da visita: o item fica feito, com o resultado anotado
+  const vis = calVis && visao().visitas.find(x => x.id === calVis.id);
+  if (vis) {
+    const txt = nomeTipoCal(calTipo) + ' · ' + (eq.apelido || 'máquina') + ': ' + (RESULTADO[r.resultado]?.[0] || r.resultado);
+    salvarVisitaJa({ ...vis, checklist: (vis.checklist || []).map(it => it.id === calVis.itemId ? { ...it, feito: true, nota: [it.nota, txt].filter(Boolean).join(' · ').slice(0, 500) } : it) });
+  }
   calMexida = false;
-  abaAtual = 'calib';
+  abaAtual = calVis ? 'visitas' : 'calib';
+  calVis = null;
   history.back();
   if (falhou) setTimeout(() => alert?.('A calibração foi salva, mas ' + falhou + ' foto(s) não couberam na memória do celular.'), 300);
 });
