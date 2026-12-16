@@ -183,8 +183,11 @@ function enfileirar(acao, registro) {
   if (i >= 0) fila[i] = item; else fila.push(item);
   guardar(chaveFila(), fila);
   redesenhar();
-  sincronizar();
+  // junta toques seguidos (vários itens marcados de uma vez) numa chamada só
+  clearTimeout(tEnvio);
+  tEnvio = setTimeout(sincronizar, 250);
 }
+let tEnvio = 0;
 
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
@@ -230,6 +233,7 @@ function abrirInicio() {
   idb.pegar(chaveMini()).then(m => { if (m && sess && sess.usuario.id === u.id) { minis = m; redesenhar(); } }).catch(() => { });
   fila = pegar(chaveFila(), []);
   erros = pegar(chaveErros(), []);
+  ultimaLista = 0; // ao abrir, baixa a lista toda uma vez
   dadosCarregados = true;
   prodAtual = null;
   history.replaceState({ tela: 'tela-inicio' }, '');
@@ -280,6 +284,10 @@ function desenhar() {
 }
 
 let sincronizando = false, deNovo = false, dadosCarregados = false, falhaRede = false, temLote = true;
+// A lista completa (com os contornos dos talhões) é pesada: baixa ao abrir o app e depois no máximo a cada 3 min.
+// Entre uma e outra, cada envio devolve só o registro salvo, que entra direto nos dados do celular.
+let ultimaLista = 0;
+const LISTA_A_CADA = 3 * 60e3;
 const LOTE_BYTES = 3e6, LOTE_ITENS = 20; // fotos e PDFs vão em base64: lotes de até ~3 MB
 
 /** Envia a fila e atualiza os dados. Com sinal, sobe na hora: vários registros e a lista nova numa chamada só. */
@@ -326,26 +334,31 @@ async function sincronizarLote() {
       if (itens.length && tam + n > LOTE_BYTES) break;
       itens.push(item); dados.push({ acao: item.acao, dados: d }); tam += n;
     }
-    const ultimo = itens.length === fila.length; // último lote: já traz a lista atualizada
+    const ultimo = itens.length === fila.length; // último lote: pode trazer a lista atualizada
+    const listar = ultimo && (Date.now() - ultimaLista > LISTA_A_CADA || itens.some(i => i.acao === 'salvarPropriedade'));
+    if (!itens.length && !listar && cfgLida) return; // nada a enviar e a lista é recente
     let r;
     try {
-      r = await chamar('lote', { itens: dados, listar: ultimo, config: ultimo && !cfgLida });
+      r = await chamar('lote', { itens: dados, listar, config: ultimo && !cfgLida });
     } catch (e) {
       if (e.codigo === 'acao_desconhecida') { temLote = false; return; } // servidor antigo: manda um por um
       throw e;
     }
-    let parou = false;
+    let parou = false, faltou = false;
     itens.forEach((item, i) => {
       const res = r.resultados[i] || {};
       if (!res.ok && res.erro === 'acao_desconhecida') { parou = true; return; } // fica na fila até o servidor ter a função
       if (!res.ok) recusado(item, res.mensagem);
+      else if (!r.tudo && !mesclar(item, res)) faltou = true;
       // tira da fila só o que foi enviado (se o registro foi editado durante o envio, a versão nova continua)
       const j = fila.indexOf(item);
       if (j >= 0) fila.splice(j, 1);
       tirouDaFila(item);
     });
     guardar(chaveFila(), fila);
+    if (!r.tudo && faltou) r.tudo = await chamar('listarTudo'); // servidor antigo (não devolve o registro) ou shapefile
     if (r.tudo) aplicarTudo(r.tudo);
+    else if (itens.length) { guardar(chaveDados(), base); idb.guardar(chaveMini(), minis).catch(() => { }); }
     if (r.config) aplicarConfig(r.config);
     if (r.tudo || parou || !itens.length) return;
     redesenhar();
@@ -372,7 +385,25 @@ async function sincronizarUmPorUm() {
   if (!cfgLida) aplicarConfig(await chamar('config'));
 }
 
+/** Põe nos dados do celular o registro que o servidor acabou de salvar. Devolve false se precisa da lista toda. */
+function mesclar(item, res) {
+  const id = regDe(item)?.id;
+  if (item.acao === 'apagarTalhao') { base.talhoes = base.talhoes.filter(x => x.id !== id); return true; }
+  if (item.acao === 'apagarVisita') { base.visitas = base.visitas.filter(x => x.id !== id); return true; }
+  if (item.acao === 'apagarArquivo') { base.arquivos = base.arquivos.filter(x => x.id !== id); base.talhoes = base.talhoes.filter(x => x.arquivo_id !== id); return true; }
+  const k = REG[item.acao], l = LISTA[item.acao];
+  let rec = res[k];
+  if (!rec || !l) return false;
+  if (k === 'foto') { if (rec.miniatura) minis[rec.id] = rec.miniatura; const { miniatura, ...resto } = rec; rec = resto; }
+  if (k === 'produtor') rec = { ...(base.produtores.find(x => x.id === rec.id) || {}), ...rec };
+  const lista = base[l] = [...(base[l] || [])];
+  const i = lista.findIndex(x => x.id === rec.id);
+  if (i >= 0) lista[i] = rec; else lista.push(rec);
+  return true;
+}
+
 function aplicarTudo(r) {
+  ultimaLista = Date.now();
   const novoGeo = {};
   const talhoes = (r.talhoes || []).map(x => { novoGeo[x.id] = x.contorno; const { contorno, ...resto } = x; return resto; });
   const novasMinis = {};
@@ -1318,7 +1349,7 @@ $('vis-abertas').addEventListener('click', e => {
   if (e.target.closest('[data-vis-foto]')) { abrirVisita(vis); const i = $('vis-foto-in'); i.value = ''; i.click(); } // abre a visita já com a câmera/galeria
   const fim = e.target.closest('[data-vis-fim]'), comRel = e.target.closest('[data-vis-concluir]');
   if (fim || comRel) {
-    if (!podeConcluir(vis.checklist)) return;
+    if (!podeConcluir(vis)) return;
     salvarVisitaJa({ ...vis, status: 'concluida' });
     if (comRel) abrirRelatorio(vis.id);
   }
@@ -1327,7 +1358,18 @@ const abrirVisItem = li => { const vis = visao().visitas.find(x => x.id === li.d
 $('lista-vis').addEventListener('click', e => { if (e.target.closest('a')) return; const li = e.target.closest('li[data-vis]'); if (li) abrirVisItem(li); });
 $('lista-vis').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('li[data-vis]'); if (li) { e.preventDefault(); abrirVisItem(li); } } });
 
-function podeConcluir(lista) {
+/** Itens de calibração da visita que ainda não têm calibração anotada (do tipo pedido, ligada a esta visita). */
+function calibracoesFaltando(vis) {
+  const cals = vis.id ? calsDaVisita(vis.id) : [];
+  return (vis.checklist || []).filter(it => { const t = tipoCalItem(it.texto); return t !== null && !cals.some(c => !t || c.tipo === t); });
+}
+function podeConcluir(vis) {
+  const falta = calibracoesFaltando(vis);
+  if (falta.length) {
+    window.alert?.('Para concluir a visita, anote antes a calibração de: ' + falta.map(it => '"' + it.texto + '"').join(', ') + '. Toque em "Anotar calibração" no item da lista.');
+    return false;
+  }
+  const lista = vis.checklist;
   const [f, n] = progresso({ checklist: lista || [] });
   return !(n > f) || !!window.confirm?.('Ainda ' + (n - f === 1 ? 'falta 1 item' : 'faltam ' + (n - f) + ' itens') + ' da lista. Concluir assim mesmo? Os itens não feitos aparecem como pendentes no relatório.');
 }
@@ -1434,7 +1476,7 @@ $('f-vis').addEventListener('submit', e => {
 });
 $('vis-concluir').addEventListener('click', () => {
   const vis = lerVisita('concluida');
-  if (!vis || !podeConcluir(vis.checklist)) return;
+  if (!vis || !podeConcluir({ ...vis, id: vis.id || visEditando?.id })) return;
   gravarVisita(vis);
   visMexida = false;
   abaAtual = 'visitas';
