@@ -1,5 +1,5 @@
 // Guarda os arquivos do app para abrir sem sinal. Os dados ficam no localStorage do app.
-const VERSAO = 'pipe-pro-v0.7.4';
+const VERSAO = 'pipe-pro-v0.8.0';
 const MAPA = 'pipe-pro-mapa'; // imagens de satélite já vistas (ficam entre versões)
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'shp.js', 'pdf.js', 'manifest.webmanifest', 'img/logo-pipepro.png', 'img/fundo-login.webp', 'img/favicon.png', 'img/icon-192.png', 'img/icon-512.png'];
 
@@ -16,12 +16,22 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return; // chamadas à API passam direto
   const url = new URL(req.url);
   if (url.origin === location.origin) {
-    // arquivos do app: tenta a rede (para pegar atualização) e cai no cache sem sinal
-    e.respondWith(fetch(req).then(r => {
-      const copia = r.clone();
-      caches.open(VERSAO).then(c => c.put(req, copia));
-      return r;
-    }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
+    // arquivos do app: tenta a rede (para pegar atualização), mas com sinal fraco não espera mais que 2,5 s:
+    // abre com o que já está guardado. Sem sinal nenhum, cai direto no guardado.
+    e.respondWith(new Promise(responder => {
+      let pronto = false;
+      const usar = r => { if (!pronto && r) { pronto = true; responder(r); } };
+      const guardado = () => caches.match(req).then(r => r || caches.match(req, { ignoreSearch: true }));
+      const espera = setTimeout(() => caches.match(req).then(usar), 2500);
+      fetch(req).then(r => {
+        clearTimeout(espera);
+        if (r.ok) { const copia = r.clone(); caches.open(VERSAO).then(c => c.put(req, copia)); }
+        usar(r);
+      }).catch(() => {
+        clearTimeout(espera);
+        guardado().then(r => usar(r || caches.match('index.html')));
+      });
+    }));
   } else if (url.hostname === 'server.arcgisonline.com') {
     // satélite: usa o que já foi visto; sem sinal, o mapa mostra só os contornos
     e.respondWith(caches.open(MAPA).then(c => c.match(req).then(r => r || fetch(req).then(res => {

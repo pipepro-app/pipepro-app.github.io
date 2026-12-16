@@ -51,7 +51,7 @@ function mostrar(id) {
 
 function iniciar() {
   if (!api) { mostrar('tela-config'); return; }
-  if (sess && new Date(sess.expira_em).getTime() > Date.now()) { abrirInicio(); return; }
+  if (sess?.token) { abrirInicio(); return; } // o login não vence: só sai em Sair ou se o servidor recusar
   sess = null; guardar('pp_sessao', null);
   mostrar('tela-login');
 }
@@ -123,7 +123,7 @@ $('f-primeiro').addEventListener('submit', e => {
 
 
 $('btn-sair').addEventListener('click', async () => {
-  if (fila.length && !window.confirm?.('Há ' + fila.length + ' envio(s) esperando sinal. Se sair agora, eles ficam guardados e sobem quando você entrar de novo neste aparelho. Sair?')) return;
+  if (fila.length && !window.confirm?.('Há ' + fila.length + ' envio(s) ainda não enviados. Se sair agora, eles ficam guardados e sobem quando você entrar de novo neste aparelho. Sair?')) return;
   try { await chamar('sair'); } catch (e) { }
   encerrar();
 });
@@ -210,7 +210,9 @@ const temPendencia = prodId => fila.some(f => { const r = regDe(f); return r && 
 const numero = s => { s = String(s ?? '').trim(); if (!s) return NaN; return Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); };
 const ha = n => (Math.round(n * 100) / 100).toLocaleString('pt-BR') + ' ha';
 const dataBR = d => { const x = new Date(d); return isNaN(x) ? '' : x.toLocaleDateString('pt-BR'); };
-const pill = pend => pend ? '<span class="pill pend">Aguarda sinal</span>' : '<span class="pill">Salvo</span>';
+const pill = pend => pend ? '<span class="pill pend">' + (semSinal() ? 'Aguarda sinal' : 'Enviando…') + '</span>' : '<span class="pill">Salvo</span>';
+// Sem sinal de verdade: o celular diz que está offline, ou a última tentativa não alcançou o servidor.
+const semSinal = () => !navigator.onLine || falhaRede;
 
 function abrirInicio() {
   const u = sess.usuario;
@@ -240,7 +242,9 @@ function redesenhar() {
 
 function avisos() {
   let txt = '';
-  if (fila.length) txt = fila.length + (fila.length === 1 ? ' envio esperando' : ' envios esperando') + ' sinal. Sobem sozinhos quando o celular conectar.';
+  if (fila.length) txt = semSinal()
+    ? fila.length + (fila.length === 1 ? ' envio esperando' : ' envios esperando') + ' sinal. Sobem sozinhos quando o celular conectar.'
+    : 'Enviando ' + fila.length + (fila.length === 1 ? ' registro…' : ' registros…');
   if (erros.length) txt += (txt ? ' ' : '') + 'O servidor recusou: ' + erros.map(e => e.msg).join(' / ') + ' (toque para dispensar)';
   document.querySelectorAll('[data-aviso-fila]').forEach(p => { p.textContent = txt; p.hidden = !txt; p.classList.toggle('erro', erros.length > 0); });
 }
@@ -271,60 +275,119 @@ function desenhar() {
   avisos();
 }
 
-let sincronizando = false, deNovo = false, dadosCarregados = false;
+let sincronizando = false, deNovo = false, dadosCarregados = false, falhaRede = false, temLote = true;
+const LOTE_BYTES = 3e6, LOTE_ITENS = 20; // fotos e PDFs vão em base64: lotes de até ~3 MB
+
+/** Envia a fila e atualiza os dados. Com sinal, sobe na hora: vários registros e a lista nova numa chamada só. */
 async function sincronizar() {
   if (!sess || !dadosCarregados || !navigator.onLine) return;
   if (sincronizando) { deNovo = true; return; } // roda de novo quando a atual terminar
   sincronizando = true;
   deNovo = false;
+  avisos();
   try {
-    while (fila.length) {
-      const item = fila[0];
-      try {
-        await chamar(item.acao, await comAnexo(item));
-      } catch (e) {
-        // sem sinal, sessão vencida ou servidor ainda sem esta função (app atualizado antes do script): fica na fila
-        if (e.codigo === 'sem_rede' || e.codigo === 'sessao_invalida' || e.codigo === 'acao_desconhecida') throw e;
-        // erro de validação: sai da fila para não travar as outras, e o aviso mostra o motivo
-        const reg = regDe(item);
-        erros.push({ acao: item.acao, nome: nomeReg(reg), msg: e.message });
-        guardar(chaveErros(), erros);
-      }
-      fila.shift();
-      guardar(chaveFila(), fila);
-      if (item.acao === 'salvarPropriedade') idb.apagar('zip_' + regDe(item).id).catch(() => { });
-      if (item.acao === 'salvarRelatorio') idb.apagar('pdf_' + regDe(item).id).catch(() => { });
-    }
-    const r = await chamar('listarTudo');
-    const novoGeo = {};
-    const talhoes = (r.talhoes || []).map(x => { novoGeo[x.id] = x.contorno; const { contorno, ...resto } = x; return resto; });
-    const novasMinis = {};
-    const fotos = (r.fotos || []).map(x => { if (x.miniatura) novasMinis[x.id] = x.miniatura; const { miniatura, ...resto } = x; return resto; });
-    base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [],
-      observacoes: r.observacoes || [], fotos, relatorios: r.relatorios || [], visitas: r.visitas || [] };
-    minis = novasMinis;
-    idb.guardar(chaveMini(), minis).catch(() => { });
-    geo = novoGeo;
-    guardar(chaveDados(), base);
-    idb.guardar(chaveGeo(), geo).catch(() => { });
-    limparFotosGuardadas();
-    if (!cfgLida) {
-      const c = await chamar('config');
-      cfg = { ...CFG_PADRAO, ...c.config };
-      guardar('pp_cfg', c.config);
-      if (c.marcas?.length) { marcasMonitor = c.marcas; guardar('pp_marcas', c.marcas); }
-      cfgLida = true;
-    }
+    if (temLote) await sincronizarLote();
+    if (!temLote) await sincronizarUmPorUm();
+    falhaRede = false;
   } catch (e) {
+    if (e.codigo === 'sem_rede') falhaRede = true;
     if (e.codigo !== 'sem_rede' && e.codigo !== 'sessao_invalida' && e.codigo !== 'acao_desconhecida') console.warn(e);
   } finally {
     sincronizando = false;
     redesenhar();
-    // sinal fraco no campo: enquanto houver envio pendente, tenta de novo a cada 30 s
+    // sinal fraco no campo: enquanto houver envio pendente, tenta de novo (10 s se a rede falhou, 30 s nos outros casos)
     clearTimeout(novaTentativa);
     if (deNovo) setTimeout(sincronizar, 0);
-    else if (sess && fila.length) novaTentativa = setTimeout(sincronizar, 30000);
+    else if (sess && fila.length) novaTentativa = setTimeout(sincronizar, falhaRede ? 10000 : 30000);
   }
+}
+
+function tirouDaFila(item) {
+  if (item.acao === 'salvarPropriedade') idb.apagar('zip_' + regDe(item).id).catch(() => { });
+  if (item.acao === 'salvarRelatorio') idb.apagar('pdf_' + regDe(item).id).catch(() => { });
+}
+function recusado(item, msg) {
+  erros.push({ acao: item.acao, nome: nomeReg(regDe(item)), msg });
+  guardar(chaveErros(), erros);
+}
+
+async function sincronizarLote() {
+  for (;;) {
+    const itens = [], dados = [];
+    let tam = 0;
+    for (const item of fila) {
+      if (itens.length >= LOTE_ITENS) break;
+      const d = await comAnexo(item);
+      const n = JSON.stringify(d).length;
+      if (itens.length && tam + n > LOTE_BYTES) break;
+      itens.push(item); dados.push({ acao: item.acao, dados: d }); tam += n;
+    }
+    const ultimo = itens.length === fila.length; // último lote: já traz a lista atualizada
+    let r;
+    try {
+      r = await chamar('lote', { itens: dados, listar: ultimo, config: ultimo && !cfgLida });
+    } catch (e) {
+      if (e.codigo === 'acao_desconhecida') { temLote = false; return; } // servidor antigo: manda um por um
+      throw e;
+    }
+    let parou = false;
+    itens.forEach((item, i) => {
+      const res = r.resultados[i] || {};
+      if (!res.ok && res.erro === 'acao_desconhecida') { parou = true; return; } // fica na fila até o servidor ter a função
+      if (!res.ok) recusado(item, res.mensagem);
+      // tira da fila só o que foi enviado (se o registro foi editado durante o envio, a versão nova continua)
+      const j = fila.indexOf(item);
+      if (j >= 0) fila.splice(j, 1);
+      tirouDaFila(item);
+    });
+    guardar(chaveFila(), fila);
+    if (r.tudo) aplicarTudo(r.tudo);
+    if (r.config) aplicarConfig(r.config);
+    if (r.tudo || parou || !itens.length) return;
+    redesenhar();
+  }
+}
+
+async function sincronizarUmPorUm() {
+  while (fila.length) {
+    const item = fila[0];
+    try {
+      await chamar(item.acao, await comAnexo(item));
+    } catch (e) {
+      // sem sinal, sessão vencida ou servidor ainda sem esta função (app atualizado antes do script): fica na fila
+      if (e.codigo === 'sem_rede' || e.codigo === 'sessao_invalida' || e.codigo === 'acao_desconhecida') throw e;
+      // erro de validação: sai da fila para não travar as outras, e o aviso mostra o motivo
+      recusado(item, e.message);
+    }
+    const j = fila.indexOf(item);
+    if (j >= 0) fila.splice(j, 1);
+    guardar(chaveFila(), fila);
+    tirouDaFila(item);
+  }
+  aplicarTudo(await chamar('listarTudo'));
+  if (!cfgLida) aplicarConfig(await chamar('config'));
+}
+
+function aplicarTudo(r) {
+  const novoGeo = {};
+  const talhoes = (r.talhoes || []).map(x => { novoGeo[x.id] = x.contorno; const { contorno, ...resto } = x; return resto; });
+  const novasMinis = {};
+  const fotos = (r.fotos || []).map(x => { if (x.miniatura) novasMinis[x.id] = x.miniatura; const { miniatura, ...resto } = x; return resto; });
+  base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [],
+    observacoes: r.observacoes || [], fotos, relatorios: r.relatorios || [], visitas: r.visitas || [] };
+  minis = novasMinis;
+  idb.guardar(chaveMini(), minis).catch(() => { });
+  geo = novoGeo;
+  guardar(chaveDados(), base);
+  idb.guardar(chaveGeo(), geo).catch(() => { });
+  limparFotosGuardadas();
+}
+
+function aplicarConfig(c) {
+  cfg = { ...CFG_PADRAO, ...c.config };
+  guardar('pp_cfg', c.config);
+  if (c.marcas?.length) { marcasMonitor = c.marcas; guardar('pp_marcas', c.marcas); }
+  cfgLida = true;
 }
 let novaTentativa = 0;
 
@@ -2274,7 +2337,8 @@ $('f-cal').addEventListener('submit', async e => {
 function rede() {
   const on = navigator.onLine;
   document.querySelectorAll('[data-rede]').forEach(s => { s.textContent = on ? 'online' : 'sem sinal'; s.classList.toggle('off', !on); });
-  if (on) sincronizar();
+  if (on) { falhaRede = false; sincronizar(); }
+  if (sess && dadosCarregados) redesenhar();
 }
 addEventListener('online', rede);
 addEventListener('offline', rede);
