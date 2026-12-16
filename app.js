@@ -283,12 +283,12 @@ function desenhar() {
   avisos();
 }
 
-let sincronizando = false, deNovo = false, dadosCarregados = false, falhaRede = false, temLote = true;
+let sincronizando = false, deNovo = false, dadosCarregados = false, falhaRede = false, temLote = true, ocupado = false;
 // A lista completa (com os contornos dos talhões) é pesada: baixa ao abrir o app e depois no máximo a cada 3 min.
 // Entre uma e outra, cada envio devolve só o registro salvo, que entra direto nos dados do celular.
 let ultimaLista = 0;
 const LISTA_A_CADA = 3 * 60e3;
-const LOTE_BYTES = 3e6, LOTE_ITENS = 20; // fotos e PDFs vão em base64: lotes de até ~3 MB
+const LOTE_BYTES = 1.5e6, LOTE_ITENS = 20; // fotos e PDFs vão em base64: lotes de até ~1,5 MB (cada lote prende o servidor menos tempo)
 
 /** Envia a fila e atualiza os dados. Com sinal, sobe na hora: vários registros e a lista nova numa chamada só. */
 async function sincronizar() {
@@ -300,17 +300,18 @@ async function sincronizar() {
   try {
     if (temLote) await sincronizarLote();
     if (!temLote) await sincronizarUmPorUm();
-    falhaRede = false;
+    falhaRede = false; ocupado = false;
   } catch (e) {
     if (e.codigo === 'sem_rede') falhaRede = true;
-    if (e.codigo !== 'sem_rede' && e.codigo !== 'sessao_invalida' && e.codigo !== 'acao_desconhecida') console.warn(e);
+    ocupado = e.codigo === 'ocupado' || /bloqueio|lock/i.test(e.message || ''); // outro envio grava agora: tenta logo de novo
+    if (e.codigo !== 'sem_rede' && e.codigo !== 'sessao_invalida' && e.codigo !== 'acao_desconhecida' && !ocupado) console.warn(e);
   } finally {
     sincronizando = false;
     redesenhar();
     // sinal fraco no campo: enquanto houver envio pendente, tenta de novo (10 s se a rede falhou, 30 s nos outros casos)
     clearTimeout(novaTentativa);
     if (deNovo) setTimeout(sincronizar, 0);
-    else if (sess && fila.length) novaTentativa = setTimeout(sincronizar, falhaRede ? 10000 : 30000);
+    else if (sess && fila.length) novaTentativa = setTimeout(sincronizar, ocupado ? 3000 : falhaRede ? 10000 : 30000);
   }
 }
 
