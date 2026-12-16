@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://script.google.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.8.0">
+<link rel="stylesheet" href="styles.css?v=0.9.0">
 </head>
 <body>
 
@@ -393,11 +393,21 @@
    <ul class="check-lista edit" id="vis-itens"></ul>
    <p class="vazio pouco" id="vis-vazio">A lista está vazia.</p>
   </fieldset>
+  <fieldset>
+   <legend><span>3</span> Fotos da visita</legend>
+   <p class="dica">Fotos da lavoura, da propriedade ou do que for preciso. Entram no relatório da visita.</p>
+   <div id="vis-fotos-salvas"></div>
+   <div class="fotos-tela" id="vis-fotos"></div>
+   <button type="button" class="btn-linha" data-add-foto="vis">+ Foto</button>
+   <input type="file" id="vis-foto-in" accept="image/*" multiple hidden>
+  </fieldset>
   <div class="placar">
    <p class="msg" id="msg-vis" role="alert"></p>
    <button type="submit" class="btn-g grande">Salvar visita</button>
+   <button type="button" class="btn-s grande" id="vis-concluir">Concluir visita</button>
    <button type="button" class="btn-s grande" id="vis-rel" hidden>Salvar e gerar relatório</button>
    <button type="button" class="link" id="vis-reabrir" hidden>Reabrir a visita</button>
+   <button type="button" class="link perigo" id="vis-excluir" hidden>Excluir visita</button>
   </div>
  </form>
 </section>
@@ -511,8 +521,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.8.0"></script>
-<script src="pdf.js?v=0.8.0"></script>
-<script src="app.js?v=0.8.0"></script>
+<script src="shp.js?v=0.9.0"></script>
+<script src="pdf.js?v=0.9.0"></script>
+<script src="app.js?v=0.9.0"></script>
 </body>
 </html>
