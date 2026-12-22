@@ -45,7 +45,7 @@ async function chamar(acao, dados = {}, urlTeste) {
 function mostrar(id) {
   document.querySelectorAll('.tela').forEach(t => { t.hidden = t.id !== id; });
   if (id !== 'tela-cal' && id !== 'tela-obs') pararGps();
-  const foco = { 'tela-login': 'login-email', 'tela-primeiro': 'pa-email', 'tela-config': 'cfg-url' }[id];
+  const foco = { 'tela-login': 'login-email', 'tela-primeiro': 'pa-email', 'tela-cadastro': 'cad-nome', 'tela-config': 'cfg-url' }[id];
   if (foco && !$(foco).value) $(foco).focus();
 }
 
@@ -67,7 +67,7 @@ function encerrar(motivo) {
 function entrou(r) {
   sess = { token: r.token, expira_em: r.expira_em, usuario: r.usuario };
   guardar('pp_sessao', sess);
-  ['login-senha', 'pa-senha', 'pa-senha2'].forEach(id => { $(id).value = ''; });
+  ['login-senha', 'pa-senha', 'pa-senha2', 'cad-senha'].forEach(id => { $(id).value = ''; });
   abrirInicio();
 }
 
@@ -108,6 +108,19 @@ $('f-login').addEventListener('submit', e => {
 
 $('ir-primeiro').addEventListener('click', () => { $('pa-email').value = $('login-email').value; mostrar('tela-primeiro'); });
 $('voltar-login').addEventListener('click', () => mostrar('tela-login'));
+$('ir-cadastro').addEventListener('click', () => { $('cad-email').value = $('login-email').value; mostrar('tela-cadastro'); });
+$('cad-voltar').addEventListener('click', () => { $('login-email').value ||= $('cad-email').value; mostrar('tela-login'); });
+
+$('f-cadastro').addEventListener('submit', e => {
+  e.preventDefault();
+  enviarForm(e.target, $('msg-cadastro'), async () => {
+    const nome = $('cad-nome').value.trim(), email = $('cad-email').value.trim(), senha = $('cad-senha').value;
+    if (nome.length < 3) throw new Error('Informe o seu nome.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Confira o e-mail.');
+    if (senha.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
+    entrou(await chamar('cadastrar', { nome, email, senha, aparelho: aparelho() }));
+  });
+});
 
 $('f-primeiro').addEventListener('submit', e => {
   e.preventDefault();
@@ -1851,11 +1864,10 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
       y += 4;
       if (c.medicoes?.length) {
         const marca = e?.marca_piloto;
-        tabela([{ t: 'Item', w: 165 }, { t: 'Alvo', w: 62, al: 'dir' }, { t: 'Antes', w: 62, al: 'dir' }, { t: 'Depois', w: 62, al: 'dir' }, { t: 'Tolerância', w: 92 }, { t: 'Situação', w: 72 }],
+        tabela([{ t: 'Item', w: 190 }, { t: 'Alvo', w: 75, al: 'dir' }, { t: 'Medido', w: 75, al: 'dir' }, { t: 'Tolerância', w: 100 }, { t: 'Situação', w: 75 }],
           c.medicoes.map(m => ({
-            cels: [m.nome || nomeNoMonitor(marca, [m.parametro, m.parametro]), m.alvo !== '' && m.alvo !== undefined ? comUn(m.alvo, m.unidade) : '–', m.antes === '' ? '–' : comUn(m.antes, m.unidade),
-              m.depois === '' ? '–' : comUn(m.depois, m.unidade), tolTexto(m.tolerancia) || 'só registro', ok3(m.ok)],
-            fundo: okDe(m.ok) === false ? C.foraFundo : '', cores: [null, null, null, null, null, corOk(m.ok)], forte: [5]
+            cels: [m.nome || nomeNoMonitor(marca, [m.parametro, m.parametro]), m.alvo !== '' && m.alvo !== undefined ? comUn(m.alvo, m.unidade) : '–', comUn(medido(m), m.unidade), tolTexto(m.tolerancia) || 'só registro', ok3(m.ok)],
+            fundo: okDe(m.ok) === false ? C.foraFundo : '', cores: [null, null, null, null, corOk(m.ok)], forte: [4]
           })));
       }
       if (c.passadas?.length) {
@@ -2115,6 +2127,8 @@ const fmtN = n => n === '' || n === null || n === undefined || isNaN(Number(n)) 
 const comUn = (n, un) => fmtN(n) + (un === '%' ? '%' : ' ' + un);
 const ativa = e => e.ativo !== false && !/^(false|falso)$/i.test(String(e.ativo));
 const pillRes = (res, pend) => pend ? pill(true) : `<span class="pill ${RESULTADO[res]?.[1] || 'reg'}">${RESULTADO[res]?.[0] || 'Registrado'}</span>`;
+// Só existe um valor por item. Calibrações antigas tinham antes e depois: vale o depois.
+const medido = m => m.depois !== '' && m.depois !== undefined ? m.depois : m.antes;
 const nomeTipoCal = t => TIPOS_CAL.find(x => x[0] === t)?.[1] || t;
 const nomeTipoEq = t => TIPOS_EQ.find(x => x[0] === t)?.[1] || t;
 
@@ -2271,9 +2285,9 @@ function verCalibracao(id) {
   $('calv-sub').innerHTML = [esc(dataBR(c.data)), esc([f?.nome, t?.nome].filter(Boolean).join(' · ')), pillRes(c.resultado, c._pend)].filter(Boolean).join(' · ');
   const st = ok => ok === true ? '<i class="st ok">dentro</i>' : ok === false ? '<i class="st fora">fora</i>' : '';
   let html = '';
-  if (c.medicoes?.length) html += `<table class="tab-med"><thead><tr><th>Item</th><th>Antes</th><th>Depois</th><th>Tol.</th></tr></thead><tbody>${c.medicoes.map(m => `
+  if (c.medicoes?.length) html += `<table class="tab-med"><thead><tr><th>Item</th><th>Medido</th><th>Tol.</th></tr></thead><tbody>${c.medicoes.map(m => `
     <tr class="${m.ok === false ? 'fora' : ''}"><td>${esc(m.nome)}${m.alvo !== '' && m.alvo !== undefined ? `<small>alvo ${esc(comUn(m.alvo, m.unidade))}</small>` : ''}</td>
-    <td>${esc(m.antes === '' ? '–' : comUn(m.antes, m.unidade))}</td><td>${esc(m.depois === '' ? '–' : comUn(m.depois, m.unidade))}</td><td>${esc(m.tolerancia || '–')} ${st(m.ok)}</td></tr>`).join('')}</tbody></table>`;
+    <td>${esc(comUn(medido(m), m.unidade))}</td><td>${esc(m.tolerancia || '–')} ${st(m.ok)}</td></tr>`).join('')}</tbody></table>`;
   if (c.passadas?.length) html += `<table class="tab-med"><thead><tr><th>Passada</th><th>Medido</th><th>Desvio</th><th></th></tr></thead><tbody>${c.passadas.map(x => `
     <tr class="${x.ok === false ? 'fora' : ''}"><td>${esc(x.passada_n)}</td><td>${esc(comUn(x.medido_cm, 'cm'))}</td><td>${esc((x.desvio_cm > 0 ? '+' : '') + comUn(x.desvio_cm, 'cm'))}</td><td>${st(x.ok)}</td></tr>`).join('')}</tbody></table>
     <p class="nota">Planejado: ${esc(comUn(c.passadas[0].planejado_cm, 'cm'))} entre passadas · tolerância ± ${esc(comUn(cfg.tol_passe_a_passe_cm, 'cm'))}</p>`;
@@ -2372,21 +2386,25 @@ function montarMedicoes() {
   } else {
     const marca = e?.marca_piloto;
     $('cal-dica').textContent = calTipo === 'piloto'
-      ? 'Valores lidos no monitor ou medidos com trena. Preencha só o que mediu; sem o "depois", vale o "antes".' + (marca && MARCAS_PILOTO.slice(0, 4).includes(marca) ? ' Nomes como aparecem no monitor ' + marca + '.' : '')
+      ? 'Valores lidos no monitor ou medidos com trena. Preencha só o que mediu.' + (marca && MARCAS_PILOTO.slice(0, 4).includes(marca) ? ' Nomes como aparecem no monitor ' + marca + '.' : '')
       : 'Preencha só o que mediu. Sementes e adubo são comparados com o alvo da regulagem.';
     caixa.innerHTML = CALIB[calTipo].map(it => {
       const nome = calTipo === 'piloto' ? nomeNoMonitor(marca, it) : it[1];
       const un = it[2];
       const tol = it[3] === 'info' ? 'só registra' : it[3] === 'abs' ? '≤ ' + comUn(cfg[it[4]] ?? it[5], un) : it[3] === 'min' ? '≥ ' + comUn(cfg[it[4]] ?? it[5], un) : '± ' + comUn(cfg[it[4]] ?? it[5], '%') + ' do alvo';
-      const campo = (k, rot) => `<label>${rot}<input data-k="${k}" inputmode="decimal" autocomplete="off" aria-label="${esc(nome + ': ' + rot)}"></label>`;
-      return `<div class="med" data-p="${it[0]}" data-nome="${esc(nome)}">
+      const campo = (k, rot) => `<label>${rot}<input data-k="${k}" inputmode="decimal" enterkeyhint="next" autocomplete="off"${it[3] === 'pct' ? '' : ' placeholder="' + esc(un) + '"'} aria-label="${esc(nome + (rot ? ': ' + rot : ''))}"></label>`;
+      const pct = it[3] === 'pct';
+      return `<div class="med${pct ? '' : ' um'}" data-p="${it[0]}" data-nome="${esc(nome)}">
         <div class="med-cab"><b>${esc(nome)}${nome !== it[1] ? `<small class="med-sub">${esc(it[1])}</small>` : ''}</b><span class="tol">${esc(tol)}</span><i class="st" data-st></i></div>
-        <div class="med-campos${it[3] === 'pct' ? ' tres' : ''}">${it[3] === 'pct' ? campo('alvo', 'Alvo (' + un + ')') : ''}${campo('antes', 'Antes (' + un + ')')}${campo('depois', 'Depois (' + un + ')')}</div></div>`;
+        <div class="med-campos">${pct ? campo('alvo', 'Alvo (' + un + ')') + campo('depois', 'Medido (' + un + ')') : campo('depois', '')}</div></div>`;
     }).join('');
   }
   caixa.dataset.tipo = calTipo;
+  // o alvo costuma repetir: já vem o da última calibração desta máquina
+  const ult = visao().calibracoes.filter(c => c.equipamento_id === calEq && c.tipo === calTipo).sort((a, b) => new Date(b.data) - new Date(a.data))[0];
+  caixa.querySelectorAll('input[data-k=alvo]').forEach(i => { const a = ult?.medicoes?.find(m => m.parametro === i.closest('.med').dataset.p)?.alvo; if (a) i.value = String(a).replace('.', ','); });
   if (tinha) {
-    tinha.medicoes.forEach(m => { const d = caixa.querySelector(`.med[data-p="${m.parametro}"]`); if (d) d.querySelectorAll('input[data-k]').forEach(i => { i.value = m[i.dataset.k] || ''; }); });
+    tinha.medicoes.forEach(m => { const d = caixa.querySelector(`.med[data-p="${m.parametro}"]`); if (d) d.querySelectorAll('input[data-k]').forEach(i => { i.value = m[i.dataset.k] || i.value; }); });
     if (tinha.passadas.length) {
       $('cal-plan').value = tinha.passadas[0].planejado_cm;
       const ol = $('cal-passadas');
@@ -2396,7 +2414,14 @@ function montarMedicoes() {
   }
   atualizarCal();
 }
-const linhaPassada = n => `<li><span>${n}</span><input data-k="medido" inputmode="decimal" autocomplete="off" aria-label="Passada ${n}: distância medida em cm" placeholder="cm"><i class="st" data-st></i></li>`;
+const linhaPassada = n => `<li><span>${n}</span><input data-k="medido" inputmode="decimal" autocomplete="off" aria-label="Passada ${n}: distância medida em cm" placeholder="cm" enterkeyhint="next"><i class="st" data-st></i></li>`;
+// Enter / "próximo" do teclado pula para o campo seguinte em vez de concluir
+$('cal-medicoes').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  e.preventDefault();
+  const l = [...$('cal-medicoes').querySelectorAll('input')], p = l[l.indexOf(e.target) + 1];
+  if (p) p.focus(); else e.target.blur();
+});
 
 function lerCal() {
   const medicoes = [...document.querySelectorAll('#cal-medicoes .med')].map(d => {

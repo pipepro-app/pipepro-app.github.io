@@ -209,8 +209,12 @@ dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-fil
 .med-cab{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .med-cab b{flex:1 1 60%;font-size:15px}
 .med-cab .tol{color:var(--mut);font-size:13px;white-space:nowrap}
+.med.um{display:grid;grid-template-columns:minmax(0,1fr) 128px;gap:4px 12px;align-items:center}
+.med.um .med-campos{grid-template-columns:1fr;margin:0}
+.ficha .med.um .med-campos label{margin:0}
+#cal-obs{margin-top:12px}
+.btn-conta{position:relative;width:100%;height:52px;margin-top:12px;border:1.5px solid #8fdd3c;border-radius:16px;background:#04113599;color:#fff;font-weight:700;font-size:17px}
 .med-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px}
-.med-campos.tres{grid-template-columns:repeat(3,minmax(0,1fr))}
 .ficha .med-campos label{margin:4px 0 0;font-size:13px;color:var(--mut)}
 .ficha .med-campos input{margin-top:4px;text-align:center;font-weight:700}
 .st{font-style:normal;font-size:12px;font-weight:800;padding:2px 8px;border-radius:99px;white-space:nowrap}

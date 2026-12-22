@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://script.google.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.12.0">
+<link rel="stylesheet" href="styles.css?v=0.13.0">
 </head>
 <body>
 
@@ -40,15 +40,32 @@
   <p class="msg" id="msg-login" role="alert"></p>
   <button type="submit" class="btn-y">Entrar</button>
  </form>
+ <button type="button" class="btn-conta" id="ir-cadastro">Criar minha conta</button>
  <button type="button" class="link" id="ir-primeiro">Primeiro acesso ou nova senha</button>
  <p class="rodape">Depois de entrar, o app continua conectado neste celular mesmo sem sinal.</p>
+</section>
+
+<!-- Cadastro feito pela própria pessoa -->
+<section id="tela-cadastro" class="tela entrada" aria-label="Pipe Pro" hidden>
+ <form id="f-cadastro" novalidate>
+  <h1>Criar minha conta</h1>
+  <label for="cad-nome">Nome</label>
+  <input id="cad-nome" autocomplete="name" maxlength="80" enterkeyhint="next" required>
+  <label for="cad-email">E-mail</label>
+  <input id="cad-email" type="email" inputmode="email" autocomplete="username" enterkeyhint="next" required>
+  <label for="cad-senha">Senha (mínimo 8 caracteres)</label>
+  <input id="cad-senha" type="password" autocomplete="new-password" minlength="8" required>
+  <p class="msg" id="msg-cadastro" role="alert"></p>
+  <button type="submit" class="btn-y">Criar conta e entrar</button>
+ </form>
+ <button type="button" class="link" id="cad-voltar">Já tenho conta</button>
 </section>
 
 <!-- Primeiro acesso -->
 <section id="tela-primeiro" class="tela entrada" aria-label="Pipe Pro" hidden>
  <form id="f-primeiro" novalidate>
   <h1>Criar sua senha</h1>
-  <p class="ajuda">Use o e-mail que o administrador cadastrou para você.</p>
+  <p class="ajuda">Para quem o administrador já cadastrou ou liberou uma nova senha.</p>
   <label for="pa-email">E-mail</label>
   <input id="pa-email" type="email" inputmode="email" autocomplete="username" required>
   <label for="pa-senha">Nova senha (mínimo 8 caracteres)</label>
@@ -297,8 +314,20 @@
    <div class="chips" id="cal-eqs" role="radiogroup" aria-label="Máquina"></div>
    <div id="cal-novo" class="cal-novo" hidden><div id="cal-campos-eq"></div><p class="nota">A máquina fica salva na ficha do produtor para as próximas calibrações.</p></div>
   </fieldset>
+  <fieldset data-com-tipo>
+   <legend><span>3</span> Medições</legend>
+   <p class="nota" id="cal-dica"></p>
+   <div id="cal-medicoes"></div>
+  </fieldset>
   <fieldset>
-   <legend><span>3</span> Onde e quando</legend>
+   <legend><span>4</span> Foto e observação</legend>
+   <div class="fotos-tela" id="cal-fotos"></div>
+   <button type="button" class="btn-linha" data-add-foto="cal">+ Foto (obrigatória)</button>
+   <input type="file" id="cal-foto-in" accept="image/*" multiple hidden>
+   <textarea id="cal-obs" rows="2" maxlength="2000" aria-label="Observação" placeholder="Observação (opcional)"></textarea>
+  </fieldset>
+  <fieldset>
+   <legend><span>5</span> Onde e quando</legend>
    <p class="gps" id="cal-gps" aria-live="polite"></p>
    <div class="dupla2">
     <div><label for="cal-faz">Fazenda</label><select id="cal-faz"></select></div>
@@ -306,19 +335,6 @@
    </div>
    <label for="cal-data">Data</label>
    <input type="date" id="cal-data">
-  </fieldset>
-  <fieldset data-com-tipo>
-   <legend><span>4</span> Medições</legend>
-   <p class="nota" id="cal-dica"></p>
-   <div id="cal-medicoes"></div>
-  </fieldset>
-  <fieldset>
-   <legend><span>5</span> Observação e fotos</legend>
-   <p class="dica">Pelo menos 1 foto é obrigatória para salvar a calibração.</p>
-   <textarea id="cal-obs" rows="3" maxlength="2000" placeholder="O que foi ajustado, peças trocadas, recomendações"></textarea>
-   <div class="fotos-tela" id="cal-fotos"></div>
-   <button type="button" class="btn-linha" data-add-foto="cal">+ Foto</button>
-   <input type="file" id="cal-foto-in" accept="image/*" multiple hidden>
   </fieldset>
   <div class="placar">
    <div class="resultado" id="cal-res" aria-live="polite"></div>
@@ -526,8 +542,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.12.0"></script>
-<script src="pdf.js?v=0.12.0"></script>
-<script src="app.js?v=0.12.0"></script>
+<script src="shp.js?v=0.13.0"></script>
+<script src="pdf.js?v=0.13.0"></script>
+<script src="app.js?v=0.13.0"></script>
 </body>
 </html>
