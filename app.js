@@ -200,7 +200,7 @@ const idb = (() => {
 const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio', salvarVisita: 'visita', apagarVisita: 'visita', apagarArquivo: 'arquivo', apagarTalhao: 'talhao' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio', salvarVisita: 'visita', apagarVisita: 'visita', apagarArquivo: 'arquivo', apagarTalhao: 'talhao', apagarProdutor: 'produtor' };
 const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos', salvarRelatorio: 'relatorios', salvarVisita: 'visitas' };
 const regDe = item => item?.dados?.[REG[item.acao]];
 const nomeReg = r => r?.nome || r?.nome_arquivo || r?.titulo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.checklist ? 'visita de ' + diaBR(diaDe(r.dia)) : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
@@ -217,6 +217,10 @@ function enfileirar(acao, registro) {
 }
 let tEnvio = 0;
 
+/** Tira de todas as listas o cliente e o que é dele. */
+function semProdutor(l, id) {
+  Object.keys(l).forEach(k => { l[k] = (l[k] || []).filter(x => (k === 'produtores' ? x.id : x.produtor_id) !== id); });
+}
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
   const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])],
@@ -229,6 +233,7 @@ function visao() {
       v.talhoes = v.talhoes.filter(fica).concat(r.talhoes.map(x => ({ ...x, fazenda_id: r.fazenda_id, produtor_id: r.produtor_id, arquivo_id: r.id, _pend: true })));
       return;
     }
+    if (f.acao === 'apagarProdutor') { semProdutor(v, regDe(f).id); return; }
     if (f.acao === 'apagarTalhao') { const id = regDe(f).id; v.talhoes = v.talhoes.filter(x => x.id !== id); return; }
     if (f.acao === 'apagarVisita') { const id = regDe(f).id; v.visitas = v.visitas.filter(x => x.id !== id); return; }
     if (f.acao === 'apagarArquivo') { const id = regDe(f).id; v.arquivos = v.arquivos.filter(x => x.id !== id); v.talhoes = v.talhoes.filter(x => x.arquivo_id !== id); return; }
@@ -256,6 +261,7 @@ function abrirInicio() {
   $('tit-lista').textContent = 'Produtores';
   ocultos = new Set(pegar('pp_ocultos_' + u.id, []));
   filtro = { quais: 'todos', agr: '', ...pegar('pp_filtro_' + u.id, {}) };
+  if (filtro.quais === 'irrigacao') filtro.quais = 'todos'; // filtro que só existiu na 0.18.0
   base = { ...BASE_VAZIA(), ...(pegar(chaveDados(), null) || { produtores: pegar('pp_prod_' + u.id, []) }) };
   geo = {};
   idb.pegar(chaveGeo()).then(g => { if (g && sess && sess.usuario.id === u.id) { geo = g; redesenhar(); } }).catch(() => { });
@@ -308,22 +314,20 @@ function desenhar() {
   const termo = $('busca').value.trim().toLowerCase();
   const v = visao();
   const abertas = {};
-  const irrig = new Set(); // clientes com a instalação de irrigação pendente em visita aberta
   v.visitas.forEach(x => {
     if (concluida(x)) return;
     abertas[x.produtor_id] = (abertas[x.produtor_id] || 0) + 1;
-    if ((x.checklist || []).some(it => !it.feito && ehInstalacao(it.texto))) irrig.add(x.produtor_id);
   });
   const nOc = v.produtores.filter(p => ocultos.has(p.id)).length;
   const agrs = [...new Map(v.produtores.filter(p => p.agronomo_id && p.agronomo_nome).map(p => [p.agronomo_id, p.agronomo_nome])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
   // filtro guardado que não serve mais (nenhum oculto, agrônomo sem clientes) volta para todos
   const quais = filtro.quais === 'ocultos' && !nOc ? 'todos' : filtro.quais;
   const agr = comAgr(quais) && agrs.some(a => a[0] === filtro.agr) ? filtro.agr : '';
-  $('filtros').innerHTML = [['todos', 'Todos'], ['meus', 'Meus'], ['abertas', 'Visita aberta'], ['irrigacao', ITEM_INSTALACAO], ...(nOc ? [['ocultos', 'Ocultos (' + nOc + ')']] : [])]
+  $('filtros').innerHTML = [['todos', 'Todos'], ['meus', 'Meus'], ['abertas', 'Visita aberta'], ...(nOc ? [['ocultos', 'Ocultos (' + nOc + ')']] : [])]
     .map(([k, n]) => `<button type="button" data-quais="${k}" aria-pressed="${k === quais}">${n}</button>`).join('');
   $('filtro-agr').innerHTML = '<option value="">Todos os agrônomos</option>' + agrs.map(([id, n]) => `<option value="${esc(id)}"${id === agr ? ' selected' : ''}>${esc(n)}</option>`).join('');
   const vis = v.produtores
-    .filter(p => ocultos.has(p.id) === (quais === 'ocultos') && (quais !== 'meus' || meuProd(p)) && (quais !== 'abertas' || abertas[p.id]) && (quais !== 'irrigacao' || irrig.has(p.id)) && (!agr || p.agronomo_id === agr))
+    .filter(p => ocultos.has(p.id) === (quais === 'ocultos') && (quais !== 'meus' || meuProd(p)) && (quais !== 'abertas' || abertas[p.id]) && (!agr || p.agronomo_id === agr))
     .filter(p => !termo || [p.nome, p.municipio, p.agronomo_nome].filter(Boolean).join(' ').toLowerCase().includes(termo))
     .map(p => ({ p, pend: temPendencia(p.id) }))
     .sort((a, b) => (b.pend - a.pend) || String(a.p.nome).localeCompare(String(b.p.nome), 'pt-BR'));
@@ -343,7 +347,7 @@ function desenhar() {
   $('vazio').hidden = n > 0;
   $('vazio').innerHTML = !v.produtores.length ? 'Nenhum produtor ainda. Toque em <b>Novo produtor</b> na primeira visita.'
     : termo ? 'Nenhum produtor encontrado neste filtro.' + (nOc && quais !== 'ocultos' ? ' Veja também em <b>Ocultos</b>.' : '')
-    : quais === 'abertas' ? 'Nenhuma visita em aberto.' : quais === 'irrigacao' ? 'Nenhuma visita aberta com <b>' + ITEM_INSTALACAO + '</b> por fazer.' : 'Nenhum produtor neste filtro.';
+    : quais === 'abertas' ? 'Nenhuma visita em aberto.' : 'Nenhum produtor neste filtro.';
   avisos();
 }
 
@@ -453,6 +457,7 @@ async function sincronizarUmPorUm() {
 /** Põe nos dados do celular o registro que o servidor acabou de salvar. Devolve false se precisa da lista toda. */
 function mesclar(item, res) {
   const id = regDe(item)?.id;
+  if (item.acao === 'apagarProdutor') { semProdutor(base, id); return true; }
   if (item.acao === 'apagarTalhao') { base.talhoes = base.talhoes.filter(x => x.id !== id); return true; }
   if (item.acao === 'apagarVisita') { base.visitas = base.visitas.filter(x => x.id !== id); return true; }
   if (item.acao === 'apagarArquivo') { base.arquivos = base.arquivos.filter(x => x.id !== id); base.talhoes = base.talhoes.filter(x => x.arquivo_id !== id); return true; }
@@ -564,11 +569,22 @@ function abrirDialogo(p) {
   $('dlg-tit').textContent = p ? 'Editar produtor' : 'Novo produtor';
   Object.entries(campos).forEach(([k, id]) => { $(id).value = p?.[k] ?? ''; });
   $('msg-prod').textContent = '';
+  $('prod-excluir').hidden = !p;
   $('dlg-prod').showModal();
   $('p-nome').focus();
 }
 $('btn-novo').addEventListener('click', () => abrirDialogo(null));
 $('prod-cancelar').addEventListener('click', () => $('dlg-prod').close());
+$('prod-excluir').addEventListener('click', () => {
+  const p = editando;
+  if (!p) return;
+  const v = visao(), conta = (l, um, varios) => { const n = v[l].filter(x => x.produtor_id === p.id).length; return n ? n + ' ' + (n === 1 ? um : varios) : ''; };
+  const tem = [conta('fazendas', 'fazenda', 'fazendas'), conta('visitas', 'visita', 'visitas'), conta('calibracoes', 'calibração', 'calibrações'), conta('observacoes', 'observação', 'observações'), conta('relatorios', 'relatório', 'relatórios')].filter(Boolean).join(', ');
+  if (!window.confirm?.('Excluir o cliente "' + p.nome + '"' + (tem ? ', com ' + tem : '') + '? Ele some do app para toda a equipe. Os arquivos continuam no Drive, e só o administrador consegue trazer o cliente de volta.')) return;
+  $('dlg-prod').close();
+  // o que ainda não subiu deste cliente vai antes na fila, então nada se perde
+  enfileirar('apagarProdutor', { id: p.id, nome: p.nome });
+});
 // ocultar ou mostrar um cliente na lista deste usuário
 $('lista').addEventListener('click', e => {
   const b = e.target.closest('[data-olho]');
@@ -599,10 +615,14 @@ $('busca').addEventListener('input', desenhar);
 // ---------- ficha do produtor ----------
 const PILOTO_TXT = { nenhum: 'não usa', barra: 'só barra de luz', sem_rtk: 'sem RTK', rtk: 'com RTK' };
 
+let saindoFicha = false;
 function desenharProdutor() {
   const v = visao();
   const p = v.produtores.find(x => x.id === prodAtual);
-  if (!p) { history.back(); return; }
+  if (!p) { // excluído: volta para a lista uma vez só, mesmo se a tela for redesenhada antes de fechar
+    if (!saindoFicha) { saindoFicha = true; setTimeout(() => { saindoFicha = false; }, 800); history.back(); }
+    return;
+  }
   $('pr-nome').textContent = p.nome;
   $('pr-sub').textContent = [[p.municipio, p.uf].filter(Boolean).join(' / '), p.agronomo_nome].filter(Boolean).join(' · ') || 'Município não informado';
   $('btn-cam').hidden = abaAtual !== 'dados';
@@ -1473,10 +1493,10 @@ document.querySelectorAll('input[type=password]').forEach(inp => {
 // O agrônomo abre a visita com o que pretende fazer, marca no campo o que fez, e a lista entra no relatório.
 const SUGESTOES_PADRAO = 'Avaliar o perfil do produtor;Calibrar o piloto automático;Calibrar a semeadora;Medir a precisão das passadas;Vistoriar os talhões;Verificar a irrigação;Tirar fotos da lavoura;Passar as recomendações ao produtor';
 const ITEM_INSTALACAO = 'Instalação de sistema de irrigação';
-const ehInstalacao = t => /instala.*irriga/i.test(String(t || '')); // também vale se escreverem de outro jeito, como "instalar a irrigação"
+const ehInstalacao = t => /instala.*irriga/i.test(String(t || ''));
 const sugestoesChecklist = () => {
   const l = String(cfg.checklist_sugestoes || SUGESTOES_PADRAO).split(';').map(s => s.trim()).filter(Boolean);
-  return l.some(ehInstalacao) ? l : [...l, ITEM_INSTALACAO]; // o filtro da lista depende deste item
+  return l.some(ehInstalacao) ? l : [...l, ITEM_INSTALACAO];
 };
 const progresso = vis => { const l = vis.checklist || []; return [l.filter(x => x.feito).length, l.length]; };
 const concluida = vis => vis.status === 'concluida';
