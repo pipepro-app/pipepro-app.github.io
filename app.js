@@ -1326,7 +1326,7 @@ function desenharVisitas(p, v) {
 }
 const fotosDaVisita = (id, v = visao()) => v.fotos.filter(f => f.ref_tipo === 'visita' && f.ref_id === id).sort((a, b) => new Date(a.tirada_em) - new Date(b.tirada_em));
 /** Item da lista que é calibração: devolve o tipo ('' = escolher na tela), ou null se não for. */
-const tipoCalItem = txt => /calibr|passadas/i.test(txt) ? (/piloto/i.test(txt) ? 'piloto' : /semead|plantad/i.test(txt) ? 'semeadora' : /passada/i.test(txt) ? 'passadas' : '') : null;
+const tipoCalItem = txt => /calibr|passadas/i.test(txt) ? (/piloto/i.test(txt) && /semead|plantad/i.test(txt) ? '' : /piloto/i.test(txt) ? 'piloto' : /semead|plantad/i.test(txt) ? 'semeadora' : /passada/i.test(txt) ? 'passadas' : '') : null;
 const calsDaVisita = (visId, v = visao()) => v.calibracoes.filter(c => c.visita_id === visId);
 const salvarVisitaJa = vis => enfileirar('salvarVisita', { ...semExtras(vis), checklist: vis.checklist || [] });
 $('vis-abertas').addEventListener('change', e => {
@@ -1533,7 +1533,8 @@ function dadosRelatorio(prodId, de, ate, fazId, v, visId) {
   const p = v.produtores.find(x => x.id === prodId);
   const noPeriodo = r => { const d = diaLocal(r.data); return d && d >= de && d <= ate && (!fazId || r.fazenda_id === fazId); };
   const ordem = (a, b) => new Date(a.data) - new Date(b.data);
-  const cals = v.calibracoes.filter(c => c.produtor_id === prodId && (noPeriodo(c) || (visId && c.visita_id === visId))).sort(ordem).map((c, i) => ({ ...c, rotulo: 'C' + (i + 1) }));
+  const cals = v.calibracoes.filter(c => c.produtor_id === prodId && (noPeriodo(c) || (visId && c.visita_id === visId)))
+    .sort((a, b) => TIPOS_CAL.findIndex(t => t[0] === a.tipo) - TIPOS_CAL.findIndex(t => t[0] === b.tipo) || ordem(a, b)).map((c, i) => ({ ...c, rotulo: 'C' + (i + 1) }));
   const obs = v.observacoes.filter(o => o.produtor_id === prodId && noPeriodo(o)).sort(ordem).map((o, i) => ({ ...o, rotulo: 'O' + (i + 1) }));
   const fotosDe = (tipo, id) => v.fotos.filter(f => f.ref_tipo === tipo && f.ref_id === id).sort((a, b) => new Date(a.tirada_em) - new Date(b.tirada_em));
   const perfil = v.perfis.filter(x => x.produtor_id === prodId && diaLocal(x.data) <= ate).sort((a, b) => new Date(b.data) - new Date(a.data))[0] || null;
@@ -1832,11 +1833,14 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
 
   // calibrações
   if (partes.calibracoes && R.cals.length) {
-    titulo('Calibrações', 90);
+    // um bloco por tipo: piloto, semeadora e passadas não se misturam
+    const TIT = { piloto: 'Calibração do piloto automático', semeadora: 'Calibração da semeadora', passadas: 'Precisão das passadas' };
     R.cals.forEach((c, i) => {
+      const novo = !i || R.cals[i - 1].tipo !== c.tipo;
+      if (novo) titulo(TIT[c.tipo] || 'Calibrações', 120);
       const e = v.equipamentos.find(x => x.id === c.equipamento_id);
       precisa(120); // título, máquina e o começo da tabela ficam juntos
-      if (i) { y += 6; doc.linha(M, y, M + LW, y, { cor: C.linha, tracejado: [2, 2] }); y += 10; }
+      if (!novo) { y += 6; doc.linha(M, y, M + LW, y, { cor: C.linha, tracejado: [2, 2] }); y += 10; }
       selo(M, y, c.rotulo, C.azul);
       doc.texto(M + 26, y + 12.5, nomeTipoCal(c.tipo) + ' · ' + (e?.apelido || 'Máquina'), { tam: 11, negrito: true, cor: C.navy });
       const [rt, rc, rf] = RES[c.resultado] || RES.registrado;
@@ -2220,10 +2224,10 @@ function desenharCalibracoes(p, v) {
   $('n-eq').textContent = eqs.length ? String(eqs.length) : '';
   $('vazio-eq').hidden = eqs.length > 0;
   const todas = Object.fromEntries(v.equipamentos.map(e => [e.id, e]));
-  $('cal-hist').innerHTML = cals.length ? `<div class="cab-lista"><h2>Calibrações</h2><span class="cont">${cals.length}</span></div>
-    <ul class="lista" id="lista-cal">${cals.map(c => `<li data-cal="${esc(c.id)}" tabindex="0" role="button">
+  $('cal-hist').innerHTML = TIPOS_CAL.map(([k, nome]) => [nome, cals.filter(c => c.tipo === k)]).filter(([, l]) => l.length).map(([nome, l]) => `<div class="cab-lista"><h2>${nome}</h2><span class="cont">${l.length}</span></div>
+    <ul class="lista">${l.map(c => `<li data-cal="${esc(c.id)}" tabindex="0" role="button">
       <div class="lin"><b>${esc(todas[c.equipamento_id]?.apelido || 'Máquina')}</b>${pillRes(c.resultado, c._pend)}</div>
-      <small>${esc(dataBR(c.data))} · ${esc(nomeTipoCal(c.tipo))}${c.talhao_id ? ' · ' + esc(v.talhoes.find(t => t.id === c.talhao_id)?.nome || 'talhão') : ''}${(n => n ? ' · ' + n + (n === 1 ? ' foto' : ' fotos') : '')(v.fotos.filter(f => f.ref_id === c.id).length)}</small></li>`).join('')}</ul>` : '';
+      <small>${esc(dataBR(c.data))}${c.talhao_id ? ' · ' + esc(v.talhoes.find(t => t.id === c.talhao_id)?.nome || 'talhão') : ''}${(n => n ? ' · ' + n + (n === 1 ? ' foto' : ' fotos') : '')(v.fotos.filter(f => f.ref_id === c.id).length)}</small></li>`).join('')}</ul>`).join('');
 }
 
 // cadastro avulso de máquina (aba Calibração)
@@ -2294,16 +2298,7 @@ function abrirCalibracao(opc) {
   const v = visao();
   const p = v.produtores.find(x => x.id === prodAtual);
   if (!p) return;
-  const eqs = v.equipamentos.filter(e => e.produtor_id === p.id && ativa(e)).sort((a, b) => String(a.apelido).localeCompare(String(b.apelido), 'pt-BR', { numeric: true }));
-  const cals = v.calibracoes.filter(c => c.produtor_id === p.id).sort((a, b) => new Date(b.data) - new Date(a.data));
-  calEq = cals.find(c => eqs.some(e => e.id === c.equipamento_id))?.equipamento_id || eqs[0]?.id || NOVA;
-  // aberta pela visita: já escolhe uma máquina que faz esse tipo de calibração
-  const serve = e => (CAL_DA_MAQUINA[e.tipo] || CAL_DA_MAQUINA.outro).includes(opc.tipo);
-  if (opc.tipo && !eqs.some(e => e.id === calEq && serve(e))) calEq = eqs.find(serve)?.id || NOVA;
   calVis = opc.visita ? { id: opc.visita.id, itemId: opc.itemId, dia: opc.visita.dia } : null;
-  $('cal-eqs').innerHTML = eqs.map(e => `<label><input type="radio" name="cal-eq" value="${esc(e.id)}"><span>${esc(e.apelido)}</span></label>`).join('')
-    + `<label><input type="radio" name="cal-eq" value="${NOVA}"><span>+ Nova máquina</span></label>`;
-  preencherEq($('cal-campos-eq'), 'ceq', null);
   iniciarLocal('cal');
   iniciarFotos('cal');
   const hoje = new Date();
@@ -2311,15 +2306,38 @@ function abrirCalibracao(opc) {
   $('cal-obs').value = '';
   $('msg-cal').textContent = '';
   $('cal-quem').textContent = p.nome + (calVis ? ' · visita de ' + diaBR(diaDe(calVis.dia)) : '');
-  calTipo = opc.tipo || null;
   calMexida = false;
   $('cal-medicoes').dataset.tipo = '';
-  escolherEq(calEq);
+  // o tipo vem do botão ou do item da visita; só pergunta quando o item não diz qual é
+  $('cal-passo-tipo').hidden = !!opc.tipo;
+  $('cal-tipos').innerHTML = TIPOS_CAL.map(([k, nome, sub]) =>
+    `<label><input type="radio" name="cal-tipo" value="${k}"><span><b>${nome}<small>${sub}</small></b></span></label>`).join('');
+  escolherTipoCal(opc.tipo || null);
   history.pushState({ tela: 'tela-cal' }, '');
   mostrar('tela-cal');
   scrollTo(0, 0);
 }
-$('btn-calibrar').addEventListener('click', abrirCalibracao);
+$('cal-btns').addEventListener('click', e => { const b = e.target.closest('[data-calibrar]'); if (b) abrirCalibracao({ tipo: b.dataset.calibrar }); });
+
+const fazCal = (tipoEq, tipo) => (CAL_DA_MAQUINA[tipoEq] || CAL_DA_MAQUINA.outro).includes(tipo);
+
+/** Piloto e semeadora não se misturam: o tipo manda, e só aparecem as máquinas (e os tipos de máquina nova) dele. */
+function escolherTipoCal(tipo) {
+  calTipo = tipo;
+  $('f-cal').querySelectorAll('[data-com-tipo]').forEach(f => { f.hidden = !tipo; });
+  let passo = 0;
+  $('f-cal').querySelectorAll('fieldset').forEach(f => { if (!f.hidden) f.querySelector('legend span').textContent = ++passo; });
+  $('cal-tit').textContent = { piloto: 'Calibração do piloto', semeadora: 'Calibração da semeadora', passadas: 'Precisão das passadas' }[tipo] || 'Nova calibração';
+  if (!tipo) { calEq = null; $('cal-eqs').innerHTML = ''; $('cal-medicoes').innerHTML = ''; atualizarCal(); return; }
+  const v = visao();
+  const eqs = v.equipamentos.filter(e => e.produtor_id === prodAtual && ativa(e) && fazCal(e.tipo, tipo)).sort((a, b) => String(a.apelido).localeCompare(String(b.apelido), 'pt-BR', { numeric: true }));
+  const ultima = v.calibracoes.filter(c => c.produtor_id === prodAtual && c.tipo === tipo && eqs.some(e => e.id === c.equipamento_id)).sort((a, b) => new Date(b.data) - new Date(a.data))[0];
+  $('cal-eqs').innerHTML = eqs.map(e => `<label><input type="radio" name="cal-eq" value="${esc(e.id)}"><span>${esc(e.apelido)}</span></label>`).join('')
+    + `<label><input type="radio" name="cal-eq" value="${NOVA}"><span>+ Nova ${tipo === 'semeadora' ? 'semeadora' : 'máquina'}</span></label>`;
+  preencherEq($('cal-campos-eq'), 'ceq', { tipo: tipo === 'semeadora' ? 'semeadora' : 'trator' });
+  document.querySelectorAll('#cal-campos-eq input[name=ceq-tipo]').forEach(i => { i.closest('label').hidden = tipo === 'semeadora' ? i.value !== 'semeadora' : !fazCal(i.value, tipo); });
+  escolherEq(ultima?.equipamento_id || eqs[0]?.id || NOVA);
+}
 
 
 function eqDaCal() {
@@ -2331,15 +2349,6 @@ function escolherEq(id) {
   calEq = id;
   document.querySelectorAll('#cal-eqs input').forEach(i => { i.checked = i.value === id; });
   $('cal-novo').hidden = id !== NOVA;
-  tiposCal();
-}
-
-function tiposCal() {
-  const e = eqDaCal();
-  const ok = CAL_DA_MAQUINA[e?.tipo] || CAL_DA_MAQUINA.outro;
-  if (!ok.includes(calTipo)) calTipo = ok[0];
-  $('cal-tipos').innerHTML = TIPOS_CAL.filter(([k]) => ok.includes(k)).map(([k, nome, sub]) =>
-    `<label><input type="radio" name="cal-tipo" value="${k}"${k === calTipo ? ' checked' : ''}><span><b>${nome}<small>${sub}</small></b></span></label>`).join('');
   montarMedicoes();
 }
 
@@ -2432,8 +2441,8 @@ $('f-cal').addEventListener('input', e => {
 });
 $('f-cal').addEventListener('change', e => {
   if (e.target.name === 'cal-eq') escolherEq(e.target.value);
-  else if (e.target.name === 'ceq-tipo') tiposCal();
-  else if (e.target.name === 'cal-tipo') { calTipo = e.target.value; montarMedicoes(); }
+  else if (e.target.name === 'ceq-tipo') montarMedicoes();
+  else if (e.target.name === 'cal-tipo') escolherTipoCal(e.target.value);
   else if (e.target.dataset.eq === 'marca_piloto') montarMedicoes();
 });
 
@@ -2441,6 +2450,7 @@ $('f-cal').addEventListener('submit', async e => {
   e.preventDefault();
   const msg = $('msg-cal');
   msg.textContent = '';
+  if (!calTipo) { msg.textContent = 'Escolha o que calibrar: piloto, semeadora ou passadas.'; $('cal-passo-tipo').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   let eq = eqDaCal();
   if (calEq === NOVA) {
     const erro = errosEq(eq);

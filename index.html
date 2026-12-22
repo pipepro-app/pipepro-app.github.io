@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://script.google.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.11.2">
+<link rel="stylesheet" href="styles.css?v=0.12.0">
 </head>
 <body>
 
@@ -160,7 +160,11 @@
    <div id="perfil-hist"></div>
   </div>
   <div data-painel="calib" role="tabpanel" hidden>
-   <button type="button" class="btn-y escuro" id="btn-calibrar">Nova calibração</button>
+   <div class="cal-btns" id="cal-btns">
+    <button type="button" class="btn-y" data-calibrar="piloto">Calibrar piloto</button>
+    <button type="button" class="btn-y" data-calibrar="semeadora">Calibrar semeadora</button>
+    <button type="button" class="btn-linha" data-calibrar="passadas">Medir precisão das passadas</button>
+   </div>
    <div class="cab-lista"><h2>Máquinas</h2><span id="n-eq" class="cont"></span></div>
    <ul id="lista-eq" class="lista"></ul>
    <p id="vazio-eq" class="vazio pouco" hidden>Nenhuma máquina cadastrada. Cadastre aqui ou direto na calibração; ela fica salva para as próximas visitas.</p>
@@ -280,18 +284,18 @@
    <button type="button" class="voltar" data-voltar>‹ Cancelar</button>
    <span class="rede" data-rede>online</span>
   </div>
-  <div class="barra-tit"><div><b>Nova calibração</b><span id="cal-quem"></span></div></div>
+  <div class="barra-tit"><div><b id="cal-tit">Nova calibração</b><span id="cal-quem"></span></div></div>
  </header>
  <div class="faixa"></div>
  <form id="f-cal" class="corpo ficha" novalidate>
-  <fieldset>
-   <legend><span>1</span> Máquina</legend>
+  <fieldset id="cal-passo-tipo">
+   <legend><span>1</span> O que calibrar</legend>
+   <div class="opcoes" id="cal-tipos" role="radiogroup" aria-label="Tipo de calibração"></div>
+  </fieldset>
+  <fieldset data-com-tipo>
+   <legend><span>2</span> Máquina</legend>
    <div class="chips" id="cal-eqs" role="radiogroup" aria-label="Máquina"></div>
    <div id="cal-novo" class="cal-novo" hidden><div id="cal-campos-eq"></div><p class="nota">A máquina fica salva na ficha do produtor para as próximas calibrações.</p></div>
-  </fieldset>
-  <fieldset>
-   <legend><span>2</span> O que calibrar</legend>
-   <div class="opcoes" id="cal-tipos" role="radiogroup" aria-label="Tipo de calibração"></div>
   </fieldset>
   <fieldset>
    <legend><span>3</span> Onde e quando</legend>
@@ -303,7 +307,7 @@
    <label for="cal-data">Data</label>
    <input type="date" id="cal-data">
   </fieldset>
-  <fieldset>
+  <fieldset data-com-tipo>
    <legend><span>4</span> Medições</legend>
    <p class="nota" id="cal-dica"></p>
    <div id="cal-medicoes"></div>
@@ -522,8 +526,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.11.2"></script>
-<script src="pdf.js?v=0.11.2"></script>
-<script src="app.js?v=0.11.2"></script>
+<script src="shp.js?v=0.12.0"></script>
+<script src="pdf.js?v=0.12.0"></script>
+<script src="app.js?v=0.12.0"></script>
 </body>
 </html>

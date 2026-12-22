@@ -196,6 +196,10 @@ dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-fil
 .pill.ajustar{background:#ff8a7a26;color:var(--red)}
 .pill.reg{background:#9aabd226;color:var(--mut)}
 .cal-hist{margin-top:22px}
+.cal-hist .lista+.cab-lista{margin-top:22px}
+.cal-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
+.cal-btns .btn-y{margin:0;font-size:16px;padding:0 6px}
+.cal-btns .btn-linha{grid-column:1/-1;margin:0}
 .cal-novo{margin-top:6px;padding-top:4px;border-top:1px dashed var(--line2)}
 #cal-tipos span b{display:block;font-weight:700}
 #cal-tipos span small{display:block;font-weight:500;color:var(--mut);font-size:13px;margin-top:2px}
