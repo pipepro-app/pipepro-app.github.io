@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
 <script>try{if(localStorage.getItem("pp_tema")==="claro")document.documentElement.dataset.tema="claro"}catch(e){}</script>
-<link rel="stylesheet" href="styles.css?v=0.19.1">
+<link rel="stylesheet" href="styles.css?v=0.20.0">
 </head>
 <body>
 
@@ -151,6 +151,7 @@
   <button type="button" role="tab" data-aba="propriedade">Propriedade</button>
   <button type="button" role="tab" data-aba="perfil">Perfil</button>
   <button type="button" role="tab" data-aba="calib">Calibração</button>
+  <button type="button" role="tab" data-aba="galeria">Galeria</button>
   <button type="button" role="tab" data-aba="obs">Obs.</button>
  </nav>
  <main class="corpo">
@@ -193,6 +194,11 @@
    <p id="vazio-eq" class="vazio pouco" hidden>Nenhuma máquina cadastrada. Cadastre aqui ou direto na calibração; ela fica salva para as próximas visitas.</p>
    <button type="button" class="btn-linha" id="btn-eq">+ Cadastrar máquina</button>
    <div id="cal-hist" class="cal-hist"></div>
+  </div>
+  <div data-painel="galeria" role="tabpanel" hidden>
+   <div class="cab-lista"><h2>Galeria</h2><span id="n-gal" class="cont"></span></div>
+   <div id="galeria"></div>
+   <p id="vazio-gal" class="vazio pouco" hidden>Nenhuma foto ainda. Toque no botão da câmera: a foto aparece aqui e vai para o Drive com data, hora e coordenadas.</p>
   </div>
   <div data-painel="obs" role="tabpanel" hidden>
    <button type="button" class="btn-y escuro" id="btn-obs">Nova observação</button>
@@ -551,8 +557,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.19.1"></script>
-<script src="pdf.js?v=0.19.1"></script>
-<script src="app.js?v=0.19.1"></script>
+<script src="shp.js?v=0.20.0"></script>
+<script src="pdf.js?v=0.20.0"></script>
+<script src="app.js?v=0.20.0"></script>
 </body>
 </html>

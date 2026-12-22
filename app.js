@@ -625,7 +625,7 @@ function desenharProdutor() {
   }
   $('pr-nome').textContent = p.nome;
   $('pr-sub').textContent = [[p.municipio, p.uf].filter(Boolean).join(' / '), p.agronomo_nome].filter(Boolean).join(' · ') || 'Município não informado';
-  $('btn-cam').hidden = abaAtual !== 'dados';
+  $('btn-cam').hidden = abaAtual !== 'dados' && abaAtual !== 'galeria';
   document.querySelectorAll('#tela-produtor [data-aba]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.aba === abaAtual)));
   document.querySelectorAll('#tela-produtor [data-painel]').forEach(d => { d.hidden = d.dataset.painel !== abaAtual; });
 
@@ -663,6 +663,7 @@ function desenharProdutor() {
   }
   desenharPropriedade(p, v);
   desenharCalibracoes(p, v);
+  desenharGaleria(p, v);
   desenharObservacoes(p, v);
   desenharVisitas(p, v);
   $('perfil-hist').innerHTML = perfis.length > 1 ? `<div class="hist"><h3>Avaliações anteriores</h3><ul class="lista">${perfis.slice(1).map(x =>
@@ -675,7 +676,7 @@ function caixaNota(nome, nota, faixa) {
   return `<div><small>${nome}</small><b>${esc(nota)}</b><span>${esc(faixa || '')}</span><div class="barra-n"><i style="width:${n}%"></i></div></div>`;
 }
 
-document.querySelectorAll('#tela-produtor [data-aba]').forEach(b => b.addEventListener('click', () => { abaAtual = b.dataset.aba; desenharProdutor(); }));
+document.querySelectorAll('#tela-produtor [data-aba]').forEach(b => b.addEventListener('click', () => { abaAtual = b.dataset.aba; desenharProdutor(); b.scrollIntoView({ inline: 'center', block: 'nearest' }); }));
 $('pr-editar').addEventListener('click', () => { const p = visao().produtores.find(x => x.id === prodAtual); if (p) abrirDialogo(p); });
 
 // fazendas
@@ -1290,15 +1291,38 @@ const posicaoRapida = () => new Promise(ok => {
     () => { clearTimeout(t); ok({}); }, { enableHighAccuracy: true, maximumAge: 120000, timeout: 6000 });
 });
 const miniaturas = fotos => fotos.length ? `<div class="minis">${fotos.map(f => `<button type="button" class="mini-foto" data-foto="${esc(f.id)}" aria-label="Ver foto">${miniDe(f) ? `<img src="${esc(miniDe(f))}" alt="" loading="lazy">` : '<span>foto</span>'}</button>`).join('')}</div>` : '';
+let fotoVendo = '';
+/** Aba Galeria: as fotos do botão da câmera, da mais nova para a mais antiga, separadas por dia. */
+function desenharGaleria(p, v) {
+  const fotos = v.fotos.filter(f => f.ref_tipo === 'produtor' && f.ref_id === p.id).sort((a, b) => new Date(b.tirada_em) - new Date(a.tirada_em));
+  const dias = new Map();
+  fotos.forEach(f => { const d = dataBR(f.tirada_em); if (!dias.has(d)) dias.set(d, []); dias.get(d).push(f); });
+  $('galeria').innerHTML = [...dias].map(([d, l]) => `<h3 class="gal-dia">${esc(d)}</h3><div class="minis">${l.map(f => {
+    const h = horaBR(f.tirada_em), m = miniDe(f);
+    return `<button type="button" class="mini-foto" data-foto="${esc(f.id)}" aria-label="Ver foto de ${esc(d + ' ' + h)}">${m ? `<img src="${esc(m)}" alt="" loading="lazy">` : 'Foto'}<span>${esc(h)}${f._pend ? ' · ' + (semSinal() ? 'aguarda sinal' : 'enviando') : ''}</span></button>`;
+  }).join('')}</div>`).join('');
+  $('n-gal').textContent = fotos.length ? String(fotos.length) : '';
+  $('vazio-gal').hidden = fotos.length > 0;
+}
 async function verFoto(id) {
   const f = visao().fotos.find(x => x.id === id);
   if (!f) return;
-  const cheia = f._pend ? await idb.pegar('foto_' + f.id).catch(() => null) : null;
+  fotoVendo = id;
+  const cheia = await idb.pegar('foto_' + f.id).catch(() => null);
+  if (fotoVendo !== id) return;
   $('foto-img').src = cheia ? 'data:image/jpeg;base64,' + cheia : miniDe(f);
-  $('foto-leg').textContent = [dataBR(f.tirada_em), f.lat !== '' && f.lat !== undefined ? fmtCoord({ lat: Number(f.lat), lng: Number(f.lng) }) : '', f._pend ? 'aguarda sinal para subir ao Drive' : ''].filter(Boolean).join(' · ');
+  $('foto-leg').textContent = [dataBR(f.tirada_em) + ' ' + horaBR(f.tirada_em), f.lat !== '' && f.lat !== undefined ? fmtCoord({ lat: Number(f.lat), lng: Number(f.lng) }) : '', f._pend ? 'aguarda sinal para subir ao Drive' : ''].filter(Boolean).join(' · ');
   $('foto-drive').hidden = !f.drive_url;
   if (f.drive_url) $('foto-drive').href = f.drive_url;
-  $('dlg-foto').showModal();
+  if (!$('dlg-foto').open) $('dlg-foto').showModal();
+  // foto tirada em outro celular: mostra a miniatura e troca pela grande quando ela chegar do Drive
+  if (cheia || !f.drive_url || semSinal()) return;
+  try {
+    const b = (await chamar('baixarFotos', { ids: [id] })).fotos?.[0]?.foto_base64;
+    if (!b) return;
+    idb.guardar('foto_' + id, b).catch(() => { });
+    if (fotoVendo === id && $('dlg-foto').open) $('foto-img').src = 'data:image/jpeg;base64,' + b;
+  } catch (e) { console.warn(e); } // fica a miniatura
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-foto]'); if (b) verFoto(b.dataset.foto); });
 $('foto-fechar').addEventListener('click', () => $('dlg-foto').close());
