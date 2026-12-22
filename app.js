@@ -135,6 +135,21 @@ $('f-primeiro').addEventListener('submit', e => {
 });
 
 
+// modo claro ou escuro: fica guardado neste aparelho (index.html aplica antes de desenhar a página)
+function mostrarTema() {
+  const claro = document.documentElement.dataset.tema === 'claro';
+  $('btn-tema').innerHTML = (claro
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>Escuro'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>Claro');
+  $('btn-tema').setAttribute('aria-label', claro ? 'Mudar para o modo escuro' : 'Mudar para o modo claro');
+}
+$('btn-tema').addEventListener('click', () => {
+  const claro = document.documentElement.dataset.tema !== 'claro';
+  if (claro) document.documentElement.dataset.tema = 'claro'; else delete document.documentElement.dataset.tema;
+  try { localStorage.setItem('pp_tema', claro ? 'claro' : 'escuro'); } catch (e) { /* sem espaço: vale só até fechar */ }
+  mostrarTema();
+});
+mostrarTema();
 $('btn-sair').addEventListener('click', async () => {
   if (fila.length && !window.confirm?.('Há ' + fila.length + ' envio(s) ainda não enviados. Se sair agora, eles ficam guardados e sobem quando você entrar de novo neste aparelho. Sair?')) return;
   try { await chamar('sair'); } catch (e) { }
@@ -283,11 +298,14 @@ function desenhar() {
     .sort((a, b) => (b.pend - a.pend) || String(a.p.nome).localeCompare(String(b.p.nome), 'pt-BR'));
   const ultimo = {};
   v.perfis.forEach(x => { if (!ultimo[x.produtor_id] || new Date(x.data) > new Date(ultimo[x.produtor_id].data)) ultimo[x.produtor_id] = x; });
+  const abertas = {};
+  v.visitas.forEach(x => { if (!concluida(x)) abertas[x.produtor_id] = (abertas[x.produtor_id] || 0) + 1; });
   $('lista').innerHTML = vis.map(({ p, pend }) => {
+    const na = abertas[p.id];
     const pf = ultimo[p.id];
     const notas = pf ? ` · Tec ${esc(pf.nota_tecnologia)} · Pot ${esc(pf.nota_potencial)}` : ' · sem avaliação';
     return `<li data-id="${esc(p.id)}" tabindex="0" role="button">
-    <div class="lin"><b>${esc(p.nome)}</b>${pill(pend)}</div>
+    <div class="lin"><b>${esc(p.nome)}</b><span class="pills">${na ? `<span class="pill aberta">${na === 1 ? 'Visita aberta' : na + ' visitas abertas'}</span>` : ''}${pill(pend)}</span></div>
     <small>${esc([p.municipio, p.uf].filter(Boolean).join(' / ') || 'Município não informado')}${p.agronomo_nome ? ' · ' + esc(p.agronomo_nome) : ''}${notas}</small></li>`;
   }).join('');
   const n = v.produtores.length;
@@ -1323,7 +1341,7 @@ function desenharVisitas(p, v) {
       <ul class="check-lista">${x.checklist.map(it => `<li><label><input type="checkbox" data-item="${esc(it.id)}"${it.feito ? ' checked' : ''}><span>${esc(it.texto)}</span></label>${it.nota ? `<small>${esc(it.nota)}</small>` : ''}${tipoCalItem(it.texto) !== null ? `<button type="button" class="btn-cal-item" data-cal-item="${esc(it.id)}">${it.feito ? '+ Outra calibração' : 'Anotar calibração'}</button>` : ''}</li>`).join('')}</ul>`
       : '<p class="nota">Sem itens na lista. Toque em Editar para montar.</p>'}
       ${miniaturas(fotosDaVisita(x.id, v))}
-      <div class="vis-bts"><button type="button" class="btn-s" data-vis-editar>Editar</button><button type="button" class="btn-s" data-vis-foto>+ Foto</button><button type="button" class="btn-s" data-vis-fim>Concluir</button>
+      <div class="vis-bts"><button type="button" class="btn-s" data-vis-editar>Editar</button><button type="button" class="btn-s" data-vis-foto>+ Foto</button><button type="button" class="btn-s concluir" data-vis-fim>Concluir</button>
       <button type="button" class="btn-g" data-vis-concluir>Concluir e gerar relatório</button></div>
     </div>`;
   }).join('');
