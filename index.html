@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
 <script>try{if(localStorage.getItem("pp_tema")==="claro")document.documentElement.dataset.tema="claro"}catch(e){}</script>
-<link rel="stylesheet" href="styles.css?v=0.19.0">
+<link rel="stylesheet" href="styles.css?v=0.19.1">
 </head>
 <body>
 
@@ -201,6 +201,7 @@
   </div>
  </main>
  <button type="button" class="fab-foto" id="btn-cam" aria-label="Tirar foto e enviar ao Drive" title="Tirar foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.2l1.6-2.5h6.4L16.8 8H20a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19H4a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+ <button type="button" class="cam-msg" id="cam-msg" aria-live="polite" hidden></button>
  <input type="file" id="cam-in" accept="image/*" capture="environment" hidden>
 </section>
 
@@ -506,9 +507,6 @@
  </div>
 </dialog>
 
-<!-- Foto avulsa: aviso curto do envio -->
-<button type="button" class="cam-msg" id="cam-msg" aria-live="polite" hidden></button>
-
 <!-- Máquina -->
 <dialog id="dlg-eq" aria-labelledby="eq-tit">
  <form id="f-eq" class="form-dlg ficha" novalidate>
@@ -553,8 +551,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.19.0"></script>
-<script src="pdf.js?v=0.19.0"></script>
-<script src="app.js?v=0.19.0"></script>
+<script src="shp.js?v=0.19.1"></script>
+<script src="pdf.js?v=0.19.1"></script>
+<script src="app.js?v=0.19.1"></script>
 </body>
 </html>

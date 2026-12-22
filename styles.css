@@ -97,6 +97,7 @@ html:has(.entrada:not([hidden])),body:has(.entrada:not([hidden])){background:#02
 .fab-foto{position:fixed;right:max(16px,calc(50vw - 344px));bottom:max(18px,env(safe-area-inset-bottom));width:62px;height:62px;border:0;border-radius:50%;background:var(--grad);color:#031230;display:grid;place-items:center;box-shadow:0 10px 28px var(--sombra);z-index:3}
 .fab-foto svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .cam-msg{position:fixed;z-index:4;right:max(90px,calc(50vw - 270px));bottom:max(24px,env(safe-area-inset-bottom));max-width:min(270px,calc(100vw - 106px));min-height:50px;padding:10px 14px;border:1px solid var(--line2);border-radius:14px;background:var(--card2);color:var(--ink);font-weight:600;font-size:14px;text-align:left;box-shadow:0 10px 28px var(--sombra)}
+.fab-foto[hidden]~.cam-msg{display:none} /* o aviso só aparece junto do botão: nas outras abas cobriria os botões */
 .cam-msg.ok{color:var(--g);border-color:var(--g)}
 .cam-msg.erro{color:var(--red);border-color:var(--red)}
 
