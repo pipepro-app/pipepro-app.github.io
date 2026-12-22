@@ -147,7 +147,7 @@ const CFG_PADRAO = {
   tec_piloto_rtk: 25, tec_piloto_outro: 12, tec_monitor_plantio: 15, tec_corte_secao: 15, tec_taxa_variavel: 15, tec_telemetria: 15, tec_sensores: 15,
   pot_area: 25, pot_produtividade: 25, pot_solo_relevo: 20, pot_frota: 15, pot_abertura: 15,
   faixas_tecnologia: '0:Básico;30:Inicial;55:Intermediário;80:Avançado', faixas_potencial: '0:Baixo;40:Médio;70:Alto',
-  tol_rolagem_cm: 2, tol_offset_antena_cm: 1, tol_passe_a_passe_cm: 2.5, tol_sementes_m_pct: 5, tol_espac_aceitaveis_pct: 90, tol_adubo_pct: 5
+  tol_rolagem_cm: 2.5, tol_offset_antena_cm: 1, tol_passe_a_passe_cm: 2.5, tol_sementes_m_pct: 5, tol_espac_aceitaveis_pct: 90, tol_adubo_pct: 5
 };
 let cfg = { ...CFG_PADRAO, ...(pegar('pp_cfg', null) || {}) };
 let cfgLida = false;
@@ -2092,27 +2092,26 @@ const TIPOS_EQ = [['trator', 'Trator'], ['semeadora', 'Semeadora'], ['pulverizad
 const MARCAS_PILOTO = ['Trimble', 'John Deere', 'Topcon', 'IntelliView', 'Outra', 'Sem piloto'];
 const TIPOS_CAL = [
   ['piloto', 'Piloto automático', 'rolagem / passe a passe, offset e altura da antena'],
-  ['semeadora', 'Semeadora', 'sementes por metro, espaçamento, adubo'],
+  ['semeadora', 'Semeadora', 'sementes por metro e adubo'],
   ['passadas', 'Precisão das passadas', 'distância medida entre passadas vizinhas']
 ];
 const CAL_DA_MAQUINA = { trator: ['piloto', 'passadas'], pulverizador: ['piloto', 'passadas'], colhedora: ['piloto', 'passadas'], semeadora: ['semeadora', 'passadas'], outro: ['piloto', 'semeadora', 'passadas'] };
-// Mesma tabela do servidor (CALIB no Code.gs): [parâmetro, nome, unidade, regra, chave da tolerância, padrão]
+// Itens que o app mostra (o servidor, CALIB no Code.gs, ainda aceita os antigos): [parâmetro, nome, unidade, regra, chave da tolerância, padrão]
 const CALIB = {
   piloto: [
-    ['rolagem', 'Erro de rolagem / passe a passe', 'cm', 'abs', 'tol_rolagem_cm', 2],
+    ['rolagem', 'Erro de rolagem / passe a passe', 'cm', 'abs', 'tol_rolagem_cm', 2.5],
     ['offset_antena', 'Offset da antena', 'cm', 'abs', 'tol_offset_antena_cm', 1],
     ['altura_antena', 'Altura da antena', 'cm', 'info', '', '']
   ],
   semeadora: [
     ['sementes_m', 'Sementes por metro', 'sem/m', 'pct', 'tol_sementes_m_pct', 5],
-    ['espac_aceitaveis', 'Espaçamentos aceitáveis', '%', 'min', 'tol_espac_aceitaveis_pct', 90],
-    ['falhas', 'Falhas', '%', 'info', '', ''],
-    ['duplos', 'Duplos', '%', 'info', '', ''],
-    ['adubo_kg_ha', 'Adubo', 'kg/ha', 'pct', 'tol_adubo_pct', 5],
-    ['profundidade', 'Profundidade das sementes', 'cm', 'info', '', '']
+    ['adubo_kg_ha', 'Adubo', 'kg/ha', 'info', '', '']
   ],
   passadas: []
 };
+// Tipo do adubo: vai junto do nome da medição (ex.: "Adubo · Formulado NPK · 04-14-08")
+const ADUBOS_SIMPLES = ['KCl', 'SPT (superfosfato triplo)', 'SPS (superfosfato simples)', 'MAP', 'DAP', 'Ureia', 'Sulfato de amônio', 'Outro simples'];
+const EX_FORMULA = { '': 'ex.: 04-14-08', KCl: 'ex.: 00-00-60', 'Formulado NPK': 'ex.: 04-14-08', 'Orgânico': 'ex.: cama de frango' };
 const RESULTADO = { aprovado: ['Aprovado', 'ok'], ajustar: ['Ajustar', 'ajustar'], registrado: ['Registrado', 'reg'] };
 // Nome de cada ajuste no monitor de cada marca (aba MarcasPiloto; estes valem até a primeira sincronização)
 let marcasMonitor = pegar('pp_marcas', null) || [
@@ -2142,7 +2141,11 @@ function avaliarCalibracao(tipo, medicoes, passadas, c) {
     let antes, depois, alvo = '';
     try { antes = num(m.antes); depois = num(m.depois); if (it[3] === 'pct') alvo = num(m.alvo); }
     catch (e) { throw new Error('Confira o valor de ' + (m.nome || it[1]).toLowerCase() + ': use só números (ex.: 1,5).'); }
-    if (antes === '' && depois === '') return;
+    const adubo = [m.adubo, m.formula].filter(Boolean).join(' · ');
+    if (antes === '' && depois === '') {
+      if (adubo) throw new Error('Informe quanto de adubo foi medido (kg/ha).');
+      return;
+    }
     const tol = it[3] === 'info' ? '' : (isFinite(numero(c[it[4]])) ? numero(c[it[4]]) : it[5]);
     const v = depois !== '' ? depois : antes;
     let ok = '', tolerancia = '';
@@ -2152,7 +2155,7 @@ function avaliarCalibracao(tipo, medicoes, passadas, c) {
       if (!(alvo > 0)) throw new Error('Informe o alvo de ' + it[1].toLowerCase() + '.');
       ok = Math.abs(v - alvo) / alvo * 100 <= tol + 1e-9; tolerancia = '± ' + comUn(tol, '%') + ' do alvo';
     }
-    meds.push({ parametro: it[0], nome: m.nome || it[1], alvo, antes, depois, unidade: it[2], tolerancia, ok });
+    meds.push({ parametro: it[0], nome: (m.nome || it[1]) + (adubo ? ' · ' + adubo : ''), alvo, antes, depois, unidade: it[2], tolerancia, ok });
   });
   const pas = [];
   const tolP = isFinite(numero(c.tol_passe_a_passe_cm)) ? numero(c.tol_passe_a_passe_cm) : 2.5;
@@ -2387,13 +2390,20 @@ function montarMedicoes() {
     const marca = e?.marca_piloto;
     $('cal-dica').textContent = calTipo === 'piloto'
       ? 'Valores lidos no monitor ou medidos com trena. Preencha só o que mediu.' + (marca && MARCAS_PILOTO.slice(0, 4).includes(marca) ? ' Nomes como aparecem no monitor ' + marca + '.' : '')
-      : 'Preencha só o que mediu. Sementes e adubo são comparados com o alvo da regulagem.';
+      : 'Preencha só o que mediu. As sementes são comparadas com o alvo da regulagem.';
     caixa.innerHTML = CALIB[calTipo].map(it => {
       const nome = calTipo === 'piloto' ? nomeNoMonitor(marca, it) : it[1];
       const un = it[2];
       const tol = it[3] === 'info' ? 'só registra' : it[3] === 'abs' ? '≤ ' + comUn(cfg[it[4]] ?? it[5], un) : it[3] === 'min' ? '≥ ' + comUn(cfg[it[4]] ?? it[5], un) : '± ' + comUn(cfg[it[4]] ?? it[5], '%') + ' do alvo';
       const campo = (k, rot) => `<label>${rot}<input data-k="${k}" inputmode="decimal" enterkeyhint="next" autocomplete="off"${it[3] === 'pct' ? '' : ' placeholder="' + esc(un) + '"'} aria-label="${esc(nome + (rot ? ': ' + rot : ''))}"></label>`;
       const pct = it[3] === 'pct';
+      if (it[0] === 'adubo_kg_ha') return `<div class="med" data-p="${it[0]}" data-nome="${esc(nome)}">
+        <div class="med-cab"><b>${esc(nome)}</b><span class="tol">só registra</span></div>
+        <div class="med-campos"><label class="todo">Tipo de adubo<select data-k="adubo"><option value="">Escolha</option>
+          <optgroup label="Simples">${ADUBOS_SIMPLES.map(a => `<option>${esc(a)}</option>`).join('')}</optgroup>
+          <optgroup label="Outros"><option>Formulado NPK</option><option>Orgânico</option></optgroup></select></label>
+          <label>Fórmula<input data-k="formula" maxlength="35" enterkeyhint="next" autocomplete="off" placeholder="${EX_FORMULA['']}"></label>
+          ${campo('depois', 'Medido (' + un + ')')}</div></div>`;
       return `<div class="med${pct ? '' : ' um'}" data-p="${it[0]}" data-nome="${esc(nome)}">
         <div class="med-cab"><b>${esc(nome)}${nome !== it[1] ? `<small class="med-sub">${esc(it[1])}</small>` : ''}</b><span class="tol">${esc(tol)}</span><i class="st" data-st></i></div>
         <div class="med-campos">${pct ? campo('alvo', 'Alvo (' + un + ')') + campo('depois', 'Medido (' + un + ')') : campo('depois', '')}</div></div>`;
@@ -2404,7 +2414,8 @@ function montarMedicoes() {
   const ult = visao().calibracoes.filter(c => c.equipamento_id === calEq && c.tipo === calTipo).sort((a, b) => new Date(b.data) - new Date(a.data))[0];
   caixa.querySelectorAll('input[data-k=alvo]').forEach(i => { const a = ult?.medicoes?.find(m => m.parametro === i.closest('.med').dataset.p)?.alvo; if (a) i.value = String(a).replace('.', ','); });
   if (tinha) {
-    tinha.medicoes.forEach(m => { const d = caixa.querySelector(`.med[data-p="${m.parametro}"]`); if (d) d.querySelectorAll('input[data-k]').forEach(i => { i.value = m[i.dataset.k] || i.value; }); });
+    tinha.medicoes.forEach(m => { const d = caixa.querySelector(`.med[data-p="${m.parametro}"]`); if (d) d.querySelectorAll('[data-k]').forEach(i => { i.value = m[i.dataset.k] || i.value; }); });
+    caixa.querySelectorAll('select[data-k=adubo]').forEach(exemploFormula);
     if (tinha.passadas.length) {
       $('cal-plan').value = tinha.passadas[0].planejado_cm;
       const ol = $('cal-passadas');
@@ -2414,6 +2425,7 @@ function montarMedicoes() {
   }
   atualizarCal();
 }
+const exemploFormula = sel => { sel.closest('.med').querySelector('[data-k=formula]').placeholder = EX_FORMULA[sel.value] || 'opcional'; };
 const linhaPassada = n => `<li><span>${n}</span><input data-k="medido" inputmode="decimal" autocomplete="off" aria-label="Passada ${n}: distância medida em cm" placeholder="cm" enterkeyhint="next"><i class="st" data-st></i></li>`;
 // Enter / "próximo" do teclado pula para o campo seguinte em vez de concluir
 $('cal-medicoes').addEventListener('keydown', e => {
@@ -2426,7 +2438,7 @@ $('cal-medicoes').addEventListener('keydown', e => {
 function lerCal() {
   const medicoes = [...document.querySelectorAll('#cal-medicoes .med')].map(d => {
     const m = { parametro: d.dataset.p, nome: d.dataset.nome };
-    d.querySelectorAll('input[data-k]').forEach(i => { m[i.dataset.k] = i.value.trim(); });
+    d.querySelectorAll('[data-k]').forEach(i => { m[i.dataset.k] = i.value.trim(); });
     return m;
   });
   const plan = $('cal-plan')?.value.trim() || '';
@@ -2465,7 +2477,8 @@ $('f-cal').addEventListener('input', e => {
   atualizarCal();
 });
 $('f-cal').addEventListener('change', e => {
-  if (e.target.name === 'cal-eq') escolherEq(e.target.value);
+  if (e.target.dataset.k === 'adubo') exemploFormula(e.target);
+  else if (e.target.name === 'cal-eq') escolherEq(e.target.value);
   else if (e.target.name === 'ceq-tipo') montarMedicoes();
   else if (e.target.name === 'cal-tipo') escolherTipoCal(e.target.value);
   else if (e.target.dataset.eq === 'marca_piloto') montarMedicoes();
