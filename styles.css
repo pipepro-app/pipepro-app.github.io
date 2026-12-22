@@ -94,6 +94,12 @@ html:has(.entrada:not([hidden])),body:has(.entrada:not([hidden])){background:#02
 
 .fab{position:fixed;left:50%;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom));width:min(92vw,480px);height:58px;border:0;border-radius:18px;background:var(--grad);color:#031230;font-weight:800;font-size:18px;box-shadow:0 10px 28px var(--sombra)}
 
+.fab-foto{position:fixed;right:max(16px,calc(50vw - 344px));bottom:max(18px,env(safe-area-inset-bottom));width:62px;height:62px;border:0;border-radius:50%;background:var(--grad);color:#031230;display:grid;place-items:center;box-shadow:0 10px 28px var(--sombra);z-index:3}
+.fab-foto svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.cam-msg{position:fixed;z-index:4;right:max(90px,calc(50vw - 270px));bottom:max(24px,env(safe-area-inset-bottom));max-width:min(270px,calc(100vw - 106px));min-height:50px;padding:10px 14px;border:1px solid var(--line2);border-radius:14px;background:var(--card2);color:var(--ink);font-weight:600;font-size:14px;text-align:left;box-shadow:0 10px 28px var(--sombra)}
+.cam-msg.ok{color:var(--g);border-color:var(--g)}
+.cam-msg.erro{color:var(--red);border-color:var(--red)}
+
 /* diálogo */
 dialog{border:1px solid var(--line2);border-radius:20px;padding:0;width:min(94vw,480px);max-height:92vh;color:var(--ink);background:var(--bg2)}
 dialog::backdrop{background:#000b;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}

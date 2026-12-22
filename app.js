@@ -601,6 +601,7 @@ function desenharProdutor() {
   if (!p) { history.back(); return; }
   $('pr-nome').textContent = p.nome;
   $('pr-sub').textContent = [[p.municipio, p.uf].filter(Boolean).join(' / '), p.agronomo_nome].filter(Boolean).join(' · ') || 'Município não informado';
+  $('btn-cam').hidden = abaAtual !== 'dados';
   document.querySelectorAll('#tela-produtor [data-aba]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.aba === abaAtual)));
   document.querySelectorAll('#tela-produtor [data-painel]').forEach(d => { d.hidden = d.dataset.painel !== abaAtual; });
 
@@ -1277,6 +1278,112 @@ async function verFoto(id) {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-foto]'); if (b) verFoto(b.dataset.foto); });
 $('foto-fechar').addEventListener('click', () => $('dlg-foto').close());
+
+// ---------- foto avulsa: botão da câmera na ficha ----------
+// Tira a foto, espera o GPS, escreve data, hora e coordenadas na imagem e manda para o Drive (Clientes / produtor / Fotos).
+// Sem coordenadas a foto não é enviada: o aviso oferece procurar o GPS de novo.
+const CAM_ERRO_BOM = 30, CAM_ESPERA = 10000, CAM_LIMITE = 25000;
+let cam = null; // { prod, img, quando, gps, erro, desde, relogio, gpsId, semGps }
+let camSome = 0;
+function camMsg(txt, cls, some) {
+  clearTimeout(camSome);
+  $('cam-msg').textContent = txt;
+  $('cam-msg').className = 'cam-msg' + (cls ? ' ' + cls : '');
+  $('cam-msg').hidden = !txt;
+  if (some) camSome = setTimeout(() => { $('cam-msg').hidden = true; }, some);
+}
+function camSemGps(c) { if (c.gpsId !== undefined) navigator.geolocation.clearWatch(c.gpsId); c.gpsId = undefined; }
+function camFim(c) { clearInterval(c.relogio); camSemGps(c); c.img?.close?.(); c.img = null; if (cam === c) cam = null; }
+// acompanha o GPS por conta própria: continua mesmo se a pessoa mudar de tela enquanto espera
+function camGps(c) {
+  camSemGps(c);
+  if (!navigator.geolocation) { c.erro = 'Este aparelho não informa a localização.'; return; }
+  c.gpsId = navigator.geolocation.watchPosition(p => {
+    const g = { lat: p.coords.latitude, lng: p.coords.longitude, precisao: Math.max(1, Math.round(p.coords.accuracy)) };
+    if (!c.gps || g.precisao <= c.gps.precisao) c.gps = g;
+  }, e => { c.erro = e.code === 1 ? 'Localização bloqueada: permita o acesso à localização nas configurações do celular.' : ''; }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+$('btn-cam').addEventListener('click', () => {
+  if (cam?.img) { // a anterior ainda espera o GPS
+    if (!cam.semGps) return;
+    if (!window.confirm?.('A foto anterior ainda não foi enviada. Descartar e tirar outra?')) return;
+  }
+  if (cam) camFim(cam);
+  camMsg('');
+  cam = { prod: prodAtual };
+  $('cam-in').value = '';
+  $('cam-in').click();
+  camGps(cam); // o GPS já vai procurando enquanto a câmera está aberta
+});
+$('cam-in').addEventListener('cancel', () => { if (cam && !cam.img) camFim(cam); });
+$('cam-in').addEventListener('change', async e => {
+  const a = e.target.files[0], c = cam;
+  if (!a || !c) return;
+  // foto antiga da galeria receberia as coordenadas de agora: não vale como registro do local
+  const quando = a.lastModified || Date.now();
+  if (Date.now() - quando > 10 * 60e3) { camFim(c); return camMsg('Esta imagem é de ' + dataBR(quando) + '. Tire a foto na hora, com a câmera.', 'erro', 9000); }
+  camMsg('Preparando a foto…');
+  try { c.img = await abrirImagem(a); } catch (x) { console.warn(x); camFim(c); return camMsg('Não consegui abrir a foto. Tire de novo.', 'erro', 9000); }
+  c.quando = new Date(quando);
+  camEsperar(c);
+});
+function camEsperar(c) {
+  c.semGps = false;
+  c.desde = Date.now();
+  c.relogio = setInterval(() => camPasso(c), 400);
+  camPasso(c);
+}
+function camPasso(c) {
+  const t = Date.now() - c.desde;
+  if (c.gps && (c.gps.precisao <= CAM_ERRO_BOM || t > CAM_ESPERA)) { clearInterval(c.relogio); camEnviar(c); return; }
+  if (!c.gps && (c.erro || t > CAM_LIMITE)) {
+    clearInterval(c.relogio);
+    c.semGps = true;
+    camMsg((c.erro || 'Não encontrei o GPS. Vá para um lugar aberto.') + ' Toque aqui para tentar de novo.', 'erro');
+    return;
+  }
+  camMsg(c.gps ? 'Melhorando a localização… ±' + c.gps.precisao + ' m' : 'Procurando a localização…');
+}
+$('cam-msg').addEventListener('click', () => {
+  if (cam?.semGps) { cam.erro = ''; camGps(cam); camEsperar(cam); } else if (!cam) camMsg('');
+});
+/** Escreve data, hora, coordenadas e produtor numa faixa no pé da foto. */
+function carimbar(img, linhas) {
+  const c = telaReduzida(img, 1600), x = c.getContext('2d');
+  const tam = Math.max(16, Math.round(Math.min(c.width, c.height) / 28)), alt = Math.round(tam * 1.35), m = Math.round(tam * 0.7);
+  const h = linhas.length * alt + m * 1.4;
+  x.fillStyle = 'rgba(2,11,38,.72)'; x.fillRect(0, c.height - h, c.width, h);
+  x.fillStyle = '#8fdd3c'; x.fillRect(0, c.height - h, c.width, Math.max(3, tam / 8));
+  x.fillStyle = '#fff'; x.textBaseline = 'top';
+  linhas.forEach((l, i) => { x.font = (i < 2 ? '700 ' : '500 ') + tam + 'px Barlow, system-ui, sans-serif'; x.fillText(l, m, c.height - h + m + i * alt, c.width - 2 * m); });
+  return c;
+}
+async function camEnviar(c) {
+  const v = visao(), g = c.gps, loc = { lat: arred(g.lat, 6), lng: arred(g.lng, 6), precisao_m: g.precisao };
+  const p = v.produtores.find(x => x.id === c.prod), t = talhaoEm(g.lat, g.lng, c.prod, v);
+  const tela = carimbar(c.img, [
+    c.quando.toLocaleDateString('pt-BR') + ' ' + c.quando.toLocaleTimeString('pt-BR'),
+    'Lat ' + loc.lat.toFixed(6) + '  Long ' + loc.lng.toFixed(6) + '  (±' + g.precisao + ' m)',
+    [p?.nome, t ? nomeTalhao(t) : ''].filter(Boolean).join(' · ')
+  ]);
+  let mini = reduzir(tela, 240, 0.6);
+  if (mini.length > 38000) mini = reduzir(tela, 160, 0.5);
+  const id = uuid();
+  const falhou = await salvarFotos('cam', 'produtor', c.prod, loc, [{ id, full: tela.toDataURL('image/jpeg', 0.82), mini, tirada_em: c.quando.toISOString() }], c.prod);
+  camFim(c); // já está na fila: dá para tirar outra
+  if (falhou) return camMsg('A foto não coube na memória do celular. Libere espaço e tire de novo.', 'erro', 9000);
+  const acompanhar = () => {
+    if (cam || !sess) { clearInterval(rel); return; } // outra foto assumiu o aviso
+    const f = visao().fotos.find(x => x.id === id);
+    if (f?._pend && !semSinal()) return camMsg('Enviando para o Drive…');
+    clearInterval(rel);
+    if (f?._pend) camMsg('Foto guardada. Sobe para o Drive quando tiver sinal.', '', 6000);
+    else if (f) camMsg('Foto salva no Drive.', 'ok', 5000);
+    else camMsg('O servidor não aceitou a foto. Tire de novo.', 'erro', 9000);
+  };
+  const rel = setInterval(acompanhar, 500);
+  acompanhar();
+}
 
 // ---------- observações ----------
 const CATEGORIAS_OBS = ['Geral', 'Lavoura', 'Solo', 'Irrigação', 'Máquinas', 'Recomendação'];
