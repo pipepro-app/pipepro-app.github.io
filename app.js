@@ -252,8 +252,10 @@ const semSinal = () => !navigator.onLine || falhaRede;
 function abrirInicio() {
   const u = sess.usuario;
   $('ola').textContent = 'Olá, ' + (u.nome || u.email).split(' ')[0];
-  $('papel').textContent = u.papel === 'admin' ? 'Administrador · vê todos os produtores' : 'Agrônomo';
-  $('tit-lista').textContent = u.papel === 'admin' ? 'Todos os produtores' : 'Meus produtores';
+  $('papel').textContent = u.papel === 'admin' ? 'Administrador' : 'Agrônomo';
+  $('tit-lista').textContent = 'Produtores';
+  ocultos = new Set(pegar('pp_ocultos_' + u.id, []));
+  filtro = { quais: 'todos', agr: '', ...pegar('pp_filtro_' + u.id, {}) };
   base = { ...BASE_VAZIA(), ...(pegar(chaveDados(), null) || { produtores: pegar('pp_prod_' + u.id, []) }) };
   geo = {};
   idb.pegar(chaveGeo()).then(g => { if (g && sess && sess.usuario.id === u.id) { geo = g; redesenhar(); } }).catch(() => { });
@@ -289,28 +291,55 @@ document.querySelectorAll('[data-aviso-fila]').forEach(p => p.addEventListener('
   erros = []; guardar(chaveErros(), erros); avisos();
 }));
 
+// Filtro da lista e clientes ocultados à mão: ficam guardados neste aparelho, por usuário. Ocultar não apaga nada.
+let ocultos = new Set(), filtro = { quais: 'todos', agr: '' };
+const meuProd = p => !p.agronomo_id || p.agronomo_id === sess.usuario.id; // sem agrônomo: acabou de ser cadastrado aqui
+const OLHO_LISTA = '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>';
+function mudarFiltro(novo) {
+  filtro = { ...filtro, ...novo };
+  guardar('pp_filtro_' + sess.usuario.id, filtro);
+  desenhar();
+}
+$('filtros').addEventListener('click', e => { const b = e.target.closest('[data-quais]'); if (b) mudarFiltro({ quais: b.dataset.quais }); });
+$('filtro-agr').addEventListener('change', e => mudarFiltro({ agr: e.target.value }));
+
 function desenhar() {
   const termo = $('busca').value.trim().toLowerCase();
   const v = visao();
+  const abertas = {};
+  v.visitas.forEach(x => { if (!concluida(x)) abertas[x.produtor_id] = (abertas[x.produtor_id] || 0) + 1; });
+  const nOc = v.produtores.filter(p => ocultos.has(p.id)).length;
+  const agrs = [...new Map(v.produtores.filter(p => p.agronomo_id && p.agronomo_nome).map(p => [p.agronomo_id, p.agronomo_nome])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  // filtro guardado que não serve mais (nenhum oculto, agrônomo sem clientes) volta para todos
+  const quais = filtro.quais === 'ocultos' && !nOc ? 'todos' : filtro.quais;
+  const porAgr = quais === 'todos' || quais === 'abertas';
+  const agr = porAgr && agrs.length > 1 && agrs.some(a => a[0] === filtro.agr) ? filtro.agr : '';
+  $('filtros').innerHTML = [['todos', 'Todos'], ['meus', 'Meus'], ['abertas', 'Visita aberta'], ...(nOc ? [['ocultos', 'Ocultos (' + nOc + ')']] : [])]
+    .map(([k, n]) => `<button type="button" data-quais="${k}" aria-pressed="${k === quais}">${n}</button>`).join('');
+  $('filtro-agr').hidden = agrs.length < 2 || !porAgr;
+  $('filtro-agr').innerHTML = '<option value="">Todos os agrônomos</option>' + agrs.map(([id, n]) => `<option value="${esc(id)}"${id === agr ? ' selected' : ''}>${esc(n)}</option>`).join('');
   const vis = v.produtores
-    .filter(p => !termo || (p.nome + ' ' + (p.municipio || '')).toLowerCase().includes(termo))
+    .filter(p => ocultos.has(p.id) === (quais === 'ocultos') && (quais !== 'meus' || meuProd(p)) && (quais !== 'abertas' || abertas[p.id]) && (!agr || p.agronomo_id === agr))
+    .filter(p => !termo || [p.nome, p.municipio, p.agronomo_nome].filter(Boolean).join(' ').toLowerCase().includes(termo))
     .map(p => ({ p, pend: temPendencia(p.id) }))
     .sort((a, b) => (b.pend - a.pend) || String(a.p.nome).localeCompare(String(b.p.nome), 'pt-BR'));
   const ultimo = {};
   v.perfis.forEach(x => { if (!ultimo[x.produtor_id] || new Date(x.data) > new Date(ultimo[x.produtor_id].data)) ultimo[x.produtor_id] = x; });
-  const abertas = {};
-  v.visitas.forEach(x => { if (!concluida(x)) abertas[x.produtor_id] = (abertas[x.produtor_id] || 0) + 1; });
   $('lista').innerHTML = vis.map(({ p, pend }) => {
-    const na = abertas[p.id];
+    const na = abertas[p.id], oc = ocultos.has(p.id);
     const pf = ultimo[p.id];
     const notas = pf ? ` · Tec ${esc(pf.nota_tecnologia)} · Pot ${esc(pf.nota_potencial)}` : ' · sem avaliação';
-    return `<li data-id="${esc(p.id)}" tabindex="0" role="button">
+    return `<li data-id="${esc(p.id)}" tabindex="0" role="button" class="com-olho"><div>
     <div class="lin"><b>${esc(p.nome)}</b><span class="pills">${na ? `<span class="pill aberta">${na === 1 ? 'Visita aberta' : na + ' visitas abertas'}</span>` : ''}${pill(pend)}</span></div>
-    <small>${esc([p.municipio, p.uf].filter(Boolean).join(' / ') || 'Município não informado')}${p.agronomo_nome ? ' · ' + esc(p.agronomo_nome) : ''}${notas}</small></li>`;
+    <small>${esc([p.municipio, p.uf].filter(Boolean).join(' / ') || 'Município não informado')}${p.agronomo_nome ? ' · ' + esc(p.agronomo_nome) : ''}${notas}</small></div>
+    <button type="button" class="olho" data-olho="${esc(p.id)}" title="${oc ? 'Mostrar na lista' : 'Ocultar da lista'}" aria-label="${esc((oc ? 'Mostrar ' : 'Ocultar ') + p.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true">${OLHO_LISTA}${oc ? '' : '<path d="M4 4l16 16"/>'}</svg></button></li>`;
   }).join('');
-  const n = v.produtores.length;
+  const n = vis.length;
   $('n-prod').textContent = n ? n + (n === 1 ? ' produtor' : ' produtores') : '';
   $('vazio').hidden = n > 0;
+  $('vazio').innerHTML = !v.produtores.length ? 'Nenhum produtor ainda. Toque em <b>Novo produtor</b> na primeira visita.'
+    : termo ? 'Nenhum produtor encontrado neste filtro.' + (nOc && quais !== 'ocultos' ? ' Veja também em <b>Ocultos</b>.' : '')
+    : quais === 'abertas' ? 'Nenhuma visita em aberto.' : 'Nenhum produtor neste filtro.';
   avisos();
 }
 
@@ -536,8 +565,18 @@ function abrirDialogo(p) {
 }
 $('btn-novo').addEventListener('click', () => abrirDialogo(null));
 $('prod-cancelar').addEventListener('click', () => $('dlg-prod').close());
+// ocultar ou mostrar um cliente na lista deste usuário
+$('lista').addEventListener('click', e => {
+  const b = e.target.closest('[data-olho]');
+  if (!b) return;
+  e.stopImmediatePropagation();
+  const id = b.dataset.olho;
+  if (!ocultos.delete(id)) ocultos.add(id);
+  guardar('pp_ocultos_' + sess.usuario.id, [...ocultos]);
+  desenhar();
+});
 $('lista').addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) abrirProdutor(li.dataset.id); });
-$('lista').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const li = e.target.closest('li[data-id]'); if (li) { e.preventDefault(); abrirProdutor(li.dataset.id); } } });
+$('lista').addEventListener('keydown', e => { if (!e.target.closest('[data-olho]') && (e.key === 'Enter' || e.key === ' ')) { const li = e.target.closest('li[data-id]'); if (li) { e.preventDefault(); abrirProdutor(li.dataset.id); } } });
 
 $('f-prod').addEventListener('submit', e => {
   e.preventDefault();
@@ -547,6 +586,7 @@ $('f-prod').addEventListener('submit', e => {
   if (!p.nome) { $('msg-prod').textContent = 'Informe o nome do produtor.'; return; }
   if (p.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email)) { $('msg-prod').textContent = 'E-mail inválido.'; return; }
   $('dlg-prod').close();
+  if (!editando) { filtro = { quais: 'todos', agr: '' }; guardar('pp_filtro_' + sess.usuario.id, filtro); $('busca').value = ''; } // o novo sempre aparece
   enfileirar('salvarProdutor', p);
 });
 

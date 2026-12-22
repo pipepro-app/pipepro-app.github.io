@@ -70,6 +70,14 @@ html:has(.entrada:not([hidden])),body:has(.entrada:not([hidden])){background:#02
 .cont{color:var(--mut);font-size:15px}
 #busca{width:100%;height:48px;border:1px solid var(--line);border-radius:14px;padding:0 14px;font-size:16px;background:var(--bg2);color:var(--ink)}
 #busca:focus{border-color:var(--g);outline:none}
+.filtros{margin-top:10px}
+.filtros .seg{margin:0;flex-wrap:wrap;gap:6px}
+.filtros .seg button{padding:0 11px;font-size:14px}
+#filtro-agr{width:100%;min-height:44px;margin-top:8px;border:1px solid var(--line2);border-radius:12px;padding:8px 12px;font-size:15px;background:var(--bg2);color:var(--ink)}
+.lista .com-olho{display:flex;gap:6px;align-items:center}
+.lista .com-olho>div{flex:1}
+.olho{flex:none;width:44px;height:44px;margin:-4px -8px -4px 0;border:0;border-radius:12px;background:transparent;color:var(--mut);display:grid;place-items:center}
+.olho svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .aviso{background:#f6c64a1f;color:var(--av);border:1px solid #f6c64a55;border-radius:14px;padding:10px 12px;margin:12px 0 0;font-size:15px}
 .aviso.erro{background:#ff8a7a1f;color:var(--er);border-color:#ff8a7a66;cursor:pointer}
 .lista{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:10px}
