@@ -48,6 +48,7 @@ function mostrar(id) {
   if (id !== 'tela-cal' && id !== 'tela-obs') pararGps();
   const foco = { 'tela-login': 'login-email', 'tela-primeiro': 'pa-email', 'tela-cadastro': 'cad-nome', 'tela-config': 'cfg-url' }[id];
   if (foco && !$(foco).value) $(foco).focus();
+  Anim.tela(id);
 }
 
 function iniciar() {
@@ -353,6 +354,7 @@ function desenhar() {
     <button type="button" class="olho" data-olho="${esc(p.id)}" title="${oc ? 'Mostrar na lista' : 'Ocultar da lista'}" aria-label="${esc((oc ? 'Mostrar ' : 'Ocultar ') + p.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true">${OLHO_LISTA}${oc ? '' : '<path d="M4 4l16 16"/>'}</svg></button></li>`;
   }).join('');
   const n = vis.length;
+  Anim.lista($('lista'));
   $('n-prod').textContent = n ? n + (n === 1 ? ' produtor' : ' produtores') : '';
   $('vazio').hidden = n > 0;
   $('vazio').innerHTML = !v.produtores.length ? 'Nenhum produtor ainda. Toque em <b>Novo produtor</b> na primeira visita.'
@@ -639,6 +641,7 @@ function desenharProdutor() {
   $('btn-cam').hidden = abaAtual !== 'dados' && abaAtual !== 'galeria';
   document.querySelectorAll('#tela-produtor [data-aba]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.aba === abaAtual)));
   document.querySelectorAll('#tela-produtor [data-painel]').forEach(d => { d.hidden = d.dataset.painel !== abaAtual; });
+  queueMicrotask(Anim.aba);
 
   const tel = p.telefone ? `<a href="tel:${esc(String(p.telefone).replace(/[^\d+]/g, ''))}">${esc(p.telefone)}</a>` : '';
   const mail = p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '';
@@ -2656,11 +2659,16 @@ function verCalibracao(id) {
   $('calv-sub').innerHTML = [esc(dataBR(c.data)), esc([f?.nome, t?.nome].filter(Boolean).join(' · ')), pillRes(c.resultado, c._pend)].filter(Boolean).join(' · ');
   const st = ok => ok === true ? '<i class="st ok">dentro</i>' : ok === false ? '<i class="st fora">fora</i>' : '';
   let html = '';
+  const cotaDe = m => {
+    const d = Cota.item((CALIB[c.tipo] || []).find(x => x[0] === m.parametro), m, numero(String(m.tolerancia || '').replace(/[^\d,.]/g, '')));
+    return d ? `<tr class="cota-lin"><td colspan="3">${d}</td></tr>` : '';
+  };
   if (c.medicoes?.length) html += `<table class="tab-med"><thead><tr><th>Item</th><th>Medido</th><th>Tol.</th></tr></thead><tbody>${c.medicoes.map(m => `
     <tr class="${m.ok === false ? 'fora' : ''}"><td>${esc(m.nome)}${m.alvo !== '' && m.alvo !== undefined ? `<small>alvo ${esc(comUn(m.alvo, m.unidade))}</small>` : ''}</td>
-    <td>${esc(comUn(medido(m), m.unidade))}</td><td>${esc(m.tolerancia || '–')} ${st(m.ok)}</td></tr>`).join('')}</tbody></table>`;
+    <td>${esc(comUn(medido(m), m.unidade))}</td><td>${esc(m.tolerancia || '–')} ${st(m.ok)}</td></tr>${cotaDe(m)}`).join('')}</tbody></table>`;
   if (c.passadas?.length) html += `<table class="tab-med"><thead><tr><th>Passada</th><th>Medido</th><th>Desvio</th><th></th></tr></thead><tbody>${c.passadas.map(x => `
     <tr class="${x.ok === false ? 'fora' : ''}"><td>${esc(x.passada_n)}</td><td>${esc(comUn(x.medido_cm, 'cm'))}</td><td>${esc((x.desvio_cm > 0 ? '+' : '') + comUn(x.desvio_cm, 'cm'))}</td><td>${st(x.ok)}</td></tr>`).join('')}</tbody></table>
+    ${Cota.passadas(c.passadas, numero(cfg.tol_passe_a_passe_cm))}
     <p class="nota">Planejado: ${esc(comUn(c.passadas[0].planejado_cm, 'cm'))} entre passadas · tolerância ± ${esc(comUn(cfg.tol_passe_a_passe_cm, 'cm'))}</p>`;
   if (c.obs) html += `<p class="obs-cal"><b>Observação:</b> ${esc(c.obs)}</p>`;
   if (c.lat !== '' && c.lat !== undefined && c.lat !== null) html += `<p class="nota">Local: ${esc(fmtCoord({ lat: Number(c.lat), lng: Number(c.lng) }))}${c.precisao_m ? ' · ±' + esc(c.precisao_m) + ' m' : ''}</p>`;
@@ -2747,6 +2755,7 @@ function montarMedicoes() {
     caixa.innerHTML = `<label for="cal-plan">Distância planejada entre passadas (cm)</label>
       <input id="cal-plan" inputmode="decimal" autocomplete="off" placeholder="ex.: 910" value="${esc(plan)}">
       <ol class="passadas" id="cal-passadas">${Array.from({ length: 5 }, (_, i) => linhaPassada(i + 1)).join('')}</ol>
+      <div class="med-cota" id="cal-pas-cota"></div>
       <button type="button" class="btn-linha" id="cal-mais">+ Passada</button>`;
     $('cal-mais').onclick = () => {
       const ol = $('cal-passadas');
@@ -2774,7 +2783,7 @@ function montarMedicoes() {
           ${campo('depois', 'Medido (' + un + ')')}</div></div>`;
       return `<div class="med${pct ? '' : ' um'}" data-p="${it[0]}" data-nome="${esc(nome)}">
         <div class="med-cab"><b>${esc(nome)}${nome !== it[1] ? `<small class="med-sub">${esc(it[1])}</small>` : ''}</b><span class="tol">${esc(tol)}</span><i class="st" data-st></i></div>
-        <div class="med-campos">${pct ? campo('alvo', 'Alvo (' + un + ')') + campo('depois', 'Medido (' + un + ')') : campo('depois', '')}</div></div>`;
+        <div class="med-campos">${pct ? campo('alvo', 'Alvo (' + un + ')') + campo('depois', 'Medido (' + un + ')') : campo('depois', '')}</div><div class="med-cota" data-cota></div></div>`;
     }).join('');
   }
   caixa.dataset.tipo = calTipo;
@@ -2831,6 +2840,12 @@ function atualizarCal() {
     st(el, x?.ok);
     if (x) el.textContent = (x.desvio_cm > 0 ? '+' : '') + fmtN(x.desvio_cm);
   });
+  document.querySelectorAll('#cal-medicoes .med').forEach(d => {
+    const it = (CALIB[calTipo] || []).find(x => x[0] === d.dataset.p);
+    const tol = it && isFinite(numero(cfg[it[4]])) ? numero(cfg[it[4]]) : it?.[5];
+    Cota.por(d.querySelector('[data-cota]'), Cota.item(it, r.medicoes.find(m => m.parametro === d.dataset.p), tol));
+  });
+  Cota.por($('cal-pas-cota'), Cota.passadas(r.passadas, isFinite(numero(cfg.tol_passe_a_passe_cm)) ? numero(cfg.tol_passe_a_passe_cm) : 2.5));
   const fora = r.medicoes.filter(m => m.ok === false).length + r.passadas.filter(x => !x.ok).length;
   const n = r.medicoes.length + r.passadas.length;
   const [nome, cls] = RESULTADO[r.resultado];
