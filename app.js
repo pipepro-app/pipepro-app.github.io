@@ -1863,7 +1863,7 @@ $('btn-visita').addEventListener('click', () => abrirVisita(null));
 // Ele espera no IndexedDB (pdf_<id>) e sobe pela fila para Clientes / produtor / Relatórios no Drive.
 const COR_PDF = { navy: '#020b26', azul: '#16357a', verde: '#8fdd3c', verdeEsc: '#3f7d16', texto: '#1d2433', mut: '#5d6878', linha: '#d5dbe4', zebra: '#f4f6f9',
   fora: '#b42318', foraFundo: '#fdecea', ok: '#23753a', okFundo: '#e4f4e6', laranja: '#c96a12' };
-const PARTES_REL = [['plano', 'Plano da visita', 'objetivo e checklist'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['calibracoes', 'Calibrações', 'medições e resultado'],
+const PARTES_REL = [['plano', 'Plano da visita', 'objetivo e checklist'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['culturas', 'Culturas', 'talhões de cada cultura na safra'], ['calibracoes', 'Calibrações', 'medições e resultado'],
   ['observacoes', 'Observações', 'texto e local'], ['fotos', 'Fotos', 'da visita, calibrações e observações']];
 const diaLocal = d => { const x = new Date(d); return isNaN(x) ? '' : x.getFullYear() + '-' + p2(x.getMonth() + 1) + '-' + p2(x.getDate()); };
 const diaBR = s => s ? s.split('-').reverse().join('/') : '';
@@ -1891,6 +1891,14 @@ function dadosRelatorio(prodId, de, ate, fazId, v, visId) {
   const fotosVisita = visita ? fotosDe('visita', visita.id) : [];
   return { p, de, ate, fazId, cals, obs, fotosDe, perfil, fazendas, usadas, nFotos: nFotos + fotosVisita.length, v, visita, fotosVisita,
     talhoesVisitados: new Set([...cals, ...obs].map(r => r.talhao_id).filter(Boolean)) };
+}
+
+/** Fazendas que entram na parte de culturas: as mesmas do mapa. */
+const fazendasCultura = R => R.fazendas.filter(f => !R.usadas.size || R.usadas.has(f.id) || R.fazId);
+/** Safras com cultura marcada nos talhões dessas fazendas, da mais nova para a mais antiga. */
+function safrasRel(R) {
+  const fz = new Set(fazendasCultura(R).map(f => f.id)), ids = new Set(R.v.talhoes.filter(t => fz.has(t.fazenda_id)).map(t => t.id));
+  return [...new Set(R.v.culturas.filter(c => ids.has(c.talhao_id)).map(c => c.safra))].sort().reverse();
 }
 
 /** Foto em tamanho bom para o PDF (até 1100 px). Usa a guardada no celular; se não tiver, a baixada; por último a miniatura. */
@@ -2177,6 +2185,28 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
     });
   }
 
+  // culturas da safra: cada cultura com os talhões dela
+  if (partes.culturas && partes.safra) {
+    fazendasCultura(R).forEach(f => {
+      const ts = v.talhoes.filter(t => t.fazenda_id === f.id).sort(ordemNome);
+      EPOCAS.forEach(([ep, nomeEp]) => {
+        const grupos = new Map(), sem = [];
+        ts.forEach(t => { const c = culturaEm(v, t.id, partes.safra, ep); if (!c) sem.push(t); else grupos.set(c, (grupos.get(c) || []).concat(t)); });
+        if (!grupos.size) return;
+        const soma = l => l.reduce((s, t) => s + (Number(t.area_ha) || 0), 0);
+        titulo('Culturas · ' + f.nome + ' · ' + nomeEp + ' ' + partes.safra, 70);
+        const wT = LW - 95 - 60 - 85, linhas = [];
+        [...grupos].sort((a, b) => soma(b[1]) - soma(a[1])).forEach(([c, l]) => {
+          // muitos talhões: divide em linhas que cabem na página
+          const quebras = PipePdf.quebrar(l.map(t => t.nome).join(', '), wT - 12, 8.5);
+          for (let i = 0; i < quebras.length; i += 30) linhas.push({ cels: [i ? c + ' (continuação)' : c, quebras.slice(i, i + 30).join(' '), i ? '' : String(l.length), i ? '' : ha(soma(l))] });
+        });
+        tabela([{ t: 'Cultura', w: 95 }, { t: 'Talhões', w: wT }, { t: 'Quantidade', w: 60, al: 'dir' }, { t: 'Área', w: 85, al: 'dir' }], linhas);
+        if (sem.length) { texto('Sem cultura marcada: ' + sem.length + (sem.length === 1 ? ' talhão' : ' talhões') + ' · ' + ha(soma(sem)), { tam: 8, cor: C.mut }); y += 4; }
+      });
+    });
+  }
+
   // calibrações
   if (partes.calibracoes && R.cals.length) {
     // um bloco por tipo: piloto, semeadora e passadas não se misturam
@@ -2270,7 +2300,9 @@ function periodoRel() {
   const hoje = new Date();
   return [diaLocal(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - dias)), diaLocal(hoje)];
 }
-const partesRel = () => Object.fromEntries([...document.querySelectorAll('#rel-partes input')].map(i => [i.value, i.checked]));
+const partesRel = () => ({ ...Object.fromEntries([...document.querySelectorAll('#rel-partes input')].map(i => [i.value, i.checked])), safra: $('rel-safra').value });
+let relSafra = ''; // safra escolhida à mão; vazio = a safra da data da visita
+$('rel-safra').addEventListener('change', () => { relSafra = $('rel-safra').value; });
 function contarRel() {
   const [de, ate] = periodoRel();
   $('rel-datas').hidden = document.querySelector('input[name=rel-per]:checked')?.value !== 'datas';
@@ -2282,6 +2314,12 @@ function contarRel() {
   $('rel-pend').hidden = !pend;
   document.querySelector('#rel-partes input[value=plano]').closest('label').hidden = !R.visita;
   document.querySelector('#rel-partes input[value=mapa]').closest('label').hidden = !talhoesDe(prodAtual, R.v).length;
+  const safras = safrasRel(R), daData = safraDe(anoSafra(new Date(ate + 'T12:00:00')));
+  const cx = document.querySelector('#rel-partes input[value=culturas]');
+  const sel = safras.includes(relSafra) ? relSafra : safras.includes(daData) ? daData : safras[0] || '';
+  $('rel-safra').innerHTML = safras.map(s => `<option${s === sel ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  cx.closest('label').hidden = !safras.length;
+  $('rel-safra-caixa').hidden = !safras.length || !cx.checked;
   return R;
 }
 function desenharRelatorios() {
@@ -2312,6 +2350,7 @@ function abrirRelatorio(visId) {
   const v = visao();
   const p = v.produtores.find(x => x.id === prodAtual);
   if (!p) return;
+  relSafra = '';
   $('rel-quem').textContent = p.nome;
   $('msg-rel').textContent = '';
   $('rel-texto').value = '';
@@ -2352,8 +2391,8 @@ $('f-rel').addEventListener('submit', async e => {
   const R = contarRel(), msg = $('msg-rel');
   if (!R) return;
   const partes = partesRel();
-  if (!R.cals.length && !R.obs.length && !$('rel-texto').value.trim() && !(partes.plano && R.visita) && !(partes.fotos && R.fotosVisita.length)) {
-    msg.textContent = 'Não há calibrações nem observações neste período. Escolha outro período ou escreva as considerações finais.';
+  if (!R.cals.length && !R.obs.length && !$('rel-texto').value.trim() && !(partes.culturas && partes.safra) && !(partes.plano && R.visita) && !(partes.fotos && R.fotosVisita.length)) {
+    msg.textContent = 'Não há calibrações, observações nem culturas para este período. Escolha outro período ou escreva as considerações finais.';
     return;
   }
   const botao = $('rel-gerar');
