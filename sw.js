@@ -1,5 +1,5 @@
 // Guarda os arquivos do app para abrir sem sinal. Os dados ficam no localStorage do app.
-const VERSAO = 'pipe-pro-v0.22.0';
+const VERSAO = 'pipe-pro-v0.23.0';
 const MAPA = 'pipe-pro-mapa'; // imagens de satélite já vistas (ficam entre versões)
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'shp.js', 'pdf.js', 'manifest.webmanifest', 'img/logo-pipepro.png', 'img/logo-relatorio.png', 'img/fundo-login.webp', 'img/favicon.png', 'img/icon-192.png', 'img/icon-512.png'];
 

@@ -222,6 +222,8 @@ let tEnvio = 0;
 function semProdutor(l, id) {
   Object.keys(l).forEach(k => { l[k] = (l[k] || []).filter(x => (k === 'produtores' ? x.id : x.produtor_id) !== id); });
 }
+/** Desde a 0.23.0 é uma safra por ano: vale só a época 1 (a 2 e a 3, da 0.21.0, ficam na planilha sem aparecer). */
+const umaPorAno = c => String(c.epoca) === '1';
 /** Um envio de culturas ({talhão: cultura} de uma safra e época) como lista de registros. */
 const culturasDe = r => Object.entries(r.itens || {}).map(([t, c]) => ({ id: t + '|' + r.safra + '|' + r.epoca, produtor_id: r.produtor_id, fazenda_id: r.fazenda_id, talhao_id: t, safra: r.safra, epoca: r.epoca, cultura: c, _pend: true }));
 function juntarCulturas(lista, novas) {
@@ -230,7 +232,7 @@ function juntarCulturas(lista, novas) {
 }
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
-  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])], culturas: [...(base.culturas || [])],
+  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])], culturas: (base.culturas || []).filter(umaPorAno),
     equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])], observacoes: [...(base.observacoes || [])], fotos: [...(base.fotos || [])], relatorios: [...(base.relatorios || [])], visitas: [...(base.visitas || [])] };
   fila.forEach(f => {
     if (f.acao === 'salvarPropriedade') { // desde a 0.9.0 o envio se soma aos shapefiles da fazenda (antes substituía)
@@ -240,7 +242,7 @@ function visao() {
       v.talhoes = v.talhoes.filter(fica).concat(r.talhoes.map(x => ({ ...x, fazenda_id: r.fazenda_id, produtor_id: r.produtor_id, arquivo_id: r.id, _pend: true })));
       return;
     }
-    if (f.acao === 'salvarCulturas') { v.culturas = juntarCulturas(v.culturas, culturasDe(regDe(f))); return; }
+    if (f.acao === 'salvarCulturas') { v.culturas = juntarCulturas(v.culturas, culturasDe(regDe(f)).filter(umaPorAno)); return; }
     if (f.acao === 'apagarProdutor') { semProdutor(v, regDe(f).id); return; }
     if (f.acao === 'apagarTalhao') { const id = regDe(f).id; v.talhoes = v.talhoes.filter(x => x.id !== id); return; }
     if (f.acao === 'apagarVisita') { const id = regDe(f).id; v.visitas = v.visitas.filter(x => x.id !== id); return; }
@@ -925,13 +927,11 @@ function itemTalhao(t, sel, apagavel, cult) {
     ${apagavel ? `<button type="button" class="link perigo apagar-t" data-apagar-talhao="${esc(t.id)}">Apagar este talhão</button>` : ''}</li>`;
 }
 // ---------- cultura do talhão por safra ----------
-const EPOCAS = [['1', '1ª safra'], ['2', '2ª safra'], ['3', '3ª safra']];
 /** Safra em andamento: vira em julho (de jul/2026 a jun/2027 é 2026/27). */
 const safraDe = ano => ano + '/' + p2((ano + 1) % 100);
 const anoSafra = (d = new Date()) => d.getFullYear() - (d.getMonth() < 6 ? 1 : 0);
-let safraSel = safraDe(anoSafra()), epocaSel = '1';
-const nomeEpoca = e => (EPOCAS.find(x => x[0] === String(e)) || ['', ''])[1];
-const culturaEm = (v, id, safra = safraSel, epoca = epocaSel) => v.culturas.find(c => c.talhao_id === id && c.safra === safra && c.epoca === epoca)?.cultura || '';
+let safraSel = safraDe(anoSafra());
+const culturaEm = (v, id, safra = safraSel) => v.culturas.find(c => c.talhao_id === id && c.safra === safra)?.cultura || '';
 /** Da próxima safra até 5 atrás, mais as que já têm registro. */
 function safrasPara(v, ts) {
   const ids = new Set(ts.map(t => t.id)), a = anoSafra(), l = new Set([safraSel]);
@@ -952,7 +952,7 @@ function abrirCultura(t, faz, ts) {
   const v = visao(), atual = culturaEm(v, t.id);
   cultTela = { t, faz, ts };
   $('cult-tit').textContent = nomeTalhao(t);
-  $('cult-sub').textContent = 'Safra ' + safraSel + ' · ' + nomeEpoca(epocaSel) + ' · ' + ha(Number(t.area_ha) || 0);
+  $('cult-sub').textContent = 'Safra ' + safraSel + ' · ' + ha(Number(t.area_ha) || 0);
   const daLista = CULTURAS.includes(atual);
   $('cult-lista').innerHTML = CULTURAS.map(c => `<label><input type="radio" name="cult" value="${esc(c)}"${c === atual ? ' checked' : ''}><span>${esc(c)}</span></label>`).join('');
   $('cult-outra').value = daLista ? '' : atual;
@@ -960,8 +960,8 @@ function abrirCultura(t, faz, ts) {
   $('cult-todos').checked = false;
   $('cult-todos-l').hidden = !vazios;
   $('cult-todos-t').textContent = vazios === 1 ? 'Usar também no outro talhão sem cultura' : 'Usar também nos outros ' + vazios + ' talhões sem cultura';
-  const hist = v.culturas.filter(c => c.talhao_id === t.id && !(c.safra === safraSel && c.epoca === epocaSel)).sort((a, b) => (b.safra + b.epoca).localeCompare(a.safra + a.epoca));
-  $('cult-hist').innerHTML = (hist.length ? '<b>Outras safras</b>' + hist.map(c => `<span>${esc(c.safra)} · ${esc(nomeEpoca(c.epoca))}: ${esc(c.cultura)}</span>`).join('') : '')
+  const hist = v.culturas.filter(c => c.talhao_id === t.id && c.safra !== safraSel).sort((a, b) => b.safra.localeCompare(a.safra));
+  $('cult-hist').innerHTML = (hist.length ? '<b>Outras safras</b>' + hist.map(c => `<span>${esc(c.safra)}: ${esc(c.cultura)}</span>`).join('') : '')
     + (t.cultura ? `<span>No shapefile: ${esc(t.cultura)}</span>` : '');
   $('cult-tirar').hidden = !atual;
   $('msg-cult').textContent = '';
@@ -971,11 +971,11 @@ function gravarCultura(cultura) {
   const { t, faz, ts } = cultTela, v = visao();
   const itens = { [t.id]: cultura };
   if (cultura && $('cult-todos').checked) ts.forEach(x => { if (x.id !== t.id && !culturaEm(v, x.id)) itens[x.id] = cultura; });
-  const id = faz.id + '|' + safraSel + '|' + epocaSel;
+  const id = faz.id + '|' + safraSel + '|1';
   // vários talhões seguidos da mesma safra vão num envio só
   const antes = regDe(fila.find(f => f.acao === 'salvarCulturas' && regDe(f).id === id))?.itens || {};
   $('dlg-cult').close();
-  enfileirar('salvarCulturas', { id, nome: 'culturas da safra ' + safraSel, produtor_id: faz.produtor_id, fazenda_id: faz.id, safra: safraSel, epoca: epocaSel, itens: { ...antes, ...itens } });
+  enfileirar('salvarCulturas', { id, nome: 'culturas da safra ' + safraSel, produtor_id: faz.produtor_id, fazenda_id: faz.id, safra: safraSel, epoca: '1', itens: { ...antes, ...itens } });
 }
 $('cult-outra').addEventListener('input', () => { if ($('cult-outra').value.trim()) document.querySelectorAll('#cult-lista input').forEach(i => { i.checked = false; }); });
 $('cult-lista').addEventListener('change', () => { $('cult-outra').value = ''; });
@@ -1021,12 +1021,10 @@ function desenharPropriedade(p, v) {
       <button type="button" class="link perigo" data-apagar-arq="${esc(a.id)}">Apagar este shapefile</button></li>`).join('')}</ul>` : ''}
     <div class="cab-lista"><h2>Talhões</h2><span class="cont">${ts.length}</span></div>
     <div class="safra"><label for="safra-ano">Safra</label><select id="safra-ano">${safrasPara(v, ts).map(s => `<option${s === safraSel ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
-    <div class="seg epocas" id="safra-epoca" role="group" aria-label="Época da safra">${EPOCAS.map(([k, n]) => `<button type="button" data-epoca="${k}" aria-pressed="${k === epocaSel}">${n}</button>`).join('')}</div>
     <p class="safra-res">${esc(resumoCulturas(v, ts))}</p>
     <ul class="lista talhoes" id="prop-lista">${ts.map(x => itemTalhao(x, x.id === talhaoSel, true, culturaEm(v, x.id))).join('')}</ul>
     <p class="nota">Escolha a safra e toque em <b>+ Cultura</b> para marcar o que está plantado. Toque num talhão (na lista ou no mapa) para destacar e, se quiser, apagar só ele.</p>`;
   $('safra-ano').onchange = e => { safraSel = e.target.value; desenharProdutor(); };
-  $('safra-epoca').onclick = e => { const b = e.target.closest('[data-epoca]'); if (b) { epocaSel = b.dataset.epoca; desenharProdutor(); } };
   if ($('prop-arqs')) $('prop-arqs').onclick = e => { const b = e.target.closest('[data-apagar-arq]'); if (b) apagarShapefile(arqs.find(a => a.id === b.dataset.apagarArq)); };
   const redesenharMapa = () => desenharMapa($('prop-mapa'), ts, { selecionado: talhaoSel, aoTocar: selecionar, ponto: pontoEu });
   $('prop-onde').onclick = ondeEstou;
@@ -2189,21 +2187,19 @@ function montarRelatorio(R, partes, fotos, logo, consideracoes) {
   if (partes.culturas && partes.safra) {
     fazendasCultura(R).forEach(f => {
       const ts = v.talhoes.filter(t => t.fazenda_id === f.id).sort(ordemNome);
-      EPOCAS.forEach(([ep, nomeEp]) => {
-        const grupos = new Map(), sem = [];
-        ts.forEach(t => { const c = culturaEm(v, t.id, partes.safra, ep); if (!c) sem.push(t); else grupos.set(c, (grupos.get(c) || []).concat(t)); });
-        if (!grupos.size) return;
-        const soma = l => l.reduce((s, t) => s + (Number(t.area_ha) || 0), 0);
-        titulo('Culturas · ' + f.nome + ' · ' + nomeEp + ' ' + partes.safra, 70);
-        const wT = LW - 95 - 60 - 85, linhas = [];
-        [...grupos].sort((a, b) => soma(b[1]) - soma(a[1])).forEach(([c, l]) => {
-          // muitos talhões: divide em linhas que cabem na página
-          const quebras = PipePdf.quebrar(l.map(t => t.nome).join(', '), wT - 12, 8.5);
-          for (let i = 0; i < quebras.length; i += 30) linhas.push({ cels: [i ? c + ' (continuação)' : c, quebras.slice(i, i + 30).join(' '), i ? '' : String(l.length), i ? '' : ha(soma(l))] });
-        });
-        tabela([{ t: 'Cultura', w: 95 }, { t: 'Talhões', w: wT }, { t: 'Quantidade', w: 60, al: 'dir' }, { t: 'Área', w: 85, al: 'dir' }], linhas);
-        if (sem.length) { texto('Sem cultura marcada: ' + sem.length + (sem.length === 1 ? ' talhão' : ' talhões') + ' · ' + ha(soma(sem)), { tam: 8, cor: C.mut }); y += 4; }
+      const grupos = new Map(), sem = [];
+      ts.forEach(t => { const c = culturaEm(v, t.id, partes.safra); if (!c) sem.push(t); else grupos.set(c, (grupos.get(c) || []).concat(t)); });
+      if (!grupos.size) return;
+      const soma = l => l.reduce((s, t) => s + (Number(t.area_ha) || 0), 0);
+      titulo('Culturas · ' + f.nome + ' · safra ' + partes.safra, 70);
+      const wT = LW - 95 - 60 - 85, linhas = [];
+      [...grupos].sort((a, b) => soma(b[1]) - soma(a[1])).forEach(([c, l]) => {
+        // muitos talhões: divide em linhas que cabem na página
+        const quebras = PipePdf.quebrar(l.map(t => t.nome).join(', '), wT - 12, 8.5);
+        for (let i = 0; i < quebras.length; i += 30) linhas.push({ cels: [i ? c + ' (continuação)' : c, quebras.slice(i, i + 30).join(' '), i ? '' : String(l.length), i ? '' : ha(soma(l))] });
       });
+      tabela([{ t: 'Cultura', w: 95 }, { t: 'Talhões', w: wT }, { t: 'Quantidade', w: 60, al: 'dir' }, { t: 'Área', w: 85, al: 'dir' }], linhas);
+      if (sem.length) { texto('Sem cultura marcada: ' + sem.length + (sem.length === 1 ? ' talhão' : ' talhões') + ' · ' + ha(soma(sem)), { tam: 8, cor: C.mut }); y += 4; }
     });
   }
 
