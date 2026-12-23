@@ -15,6 +15,7 @@ let fila = [];
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const p2 = n => String(n).padStart(2, '0');
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const aparelho = () => (navigator.userAgentData?.platform || navigator.platform || '') + ' · ' + (navigator.userAgent.match(/(Android [\d.]+|iPhone OS [\d_]+|Windows NT [\d.]+|Mac OS X [\d_]+)/)?.[0] || 'navegador');
 
@@ -166,7 +167,7 @@ const CFG_PADRAO = {
 };
 let cfg = { ...CFG_PADRAO, ...(pegar('pp_cfg', null) || {}) };
 let cfgLida = false;
-const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], equipamentos: [], calibracoes: [], observacoes: [], fotos: [], relatorios: [], visitas: [] });
+const BASE_VAZIA = () => ({ produtores: [], fazendas: [], perfis: [], arquivos: [], talhoes: [], culturas: [], equipamentos: [], calibracoes: [], observacoes: [], fotos: [], relatorios: [], visitas: [] });
 let base = BASE_VAZIA();
 let geo = {}; // contorno de cada talhão (fica no IndexedDB: pode passar do limite do localStorage)
 let erros = [];
@@ -200,7 +201,7 @@ const idb = (() => {
 const contornoDe = t => t.contorno || geo[t.id] || '';
 
 // Cada ação da fila guarda um registro; editar o mesmo registro de novo substitui o item.
-const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio', salvarVisita: 'visita', apagarVisita: 'visita', apagarArquivo: 'arquivo', apagarTalhao: 'talhao', apagarProdutor: 'produtor' };
+const REG = { salvarProdutor: 'produtor', salvarFazenda: 'fazenda', salvarPerfil: 'perfil', salvarPropriedade: 'propriedade', salvarEquipamento: 'equipamento', salvarCalibracao: 'calibracao', salvarObservacao: 'observacao', salvarFoto: 'foto', salvarRelatorio: 'relatorio', salvarVisita: 'visita', apagarVisita: 'visita', apagarArquivo: 'arquivo', apagarTalhao: 'talhao', apagarProdutor: 'produtor', salvarCulturas: 'culturas' };
 const LISTA = { salvarProdutor: 'produtores', salvarFazenda: 'fazendas', salvarPerfil: 'perfis', salvarEquipamento: 'equipamentos', salvarCalibracao: 'calibracoes', salvarObservacao: 'observacoes', salvarFoto: 'fotos', salvarRelatorio: 'relatorios', salvarVisita: 'visitas' };
 const regDe = item => item?.dados?.[REG[item.acao]];
 const nomeReg = r => r?.nome || r?.nome_arquivo || r?.titulo || r?.apelido || (r?.texto ? String(r.texto).slice(0, 30) : '') || (r?.ref_tipo ? 'foto' : '') || (r?.checklist ? 'visita de ' + diaBR(diaDe(r.dia)) : '') || (r?.tipo && r?.equipamento_id ? 'calibração' : '');
@@ -221,9 +222,15 @@ let tEnvio = 0;
 function semProdutor(l, id) {
   Object.keys(l).forEach(k => { l[k] = (l[k] || []).filter(x => (k === 'produtores' ? x.id : x.produtor_id) !== id); });
 }
+/** Um envio de culturas ({talhão: cultura} de uma safra e época) como lista de registros. */
+const culturasDe = r => Object.entries(r.itens || {}).map(([t, c]) => ({ id: t + '|' + r.safra + '|' + r.epoca, produtor_id: r.produtor_id, fazenda_id: r.fazenda_id, talhao_id: t, safra: r.safra, epoca: r.epoca, cultura: c, _pend: true }));
+function juntarCulturas(lista, novas) {
+  const ids = new Set(novas.map(x => x.id));
+  return (lista || []).filter(x => !ids.has(x.id)).concat(novas.filter(x => x.cultura));
+}
 /** O que vem do servidor, com o que ainda está na fila por cima (marcado _pend). */
 function visao() {
-  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])],
+  const v = { produtores: [...base.produtores], fazendas: [...base.fazendas], perfis: [...base.perfis], arquivos: [...(base.arquivos || [])], talhoes: [...(base.talhoes || [])], culturas: [...(base.culturas || [])],
     equipamentos: [...(base.equipamentos || [])], calibracoes: [...(base.calibracoes || [])], observacoes: [...(base.observacoes || [])], fotos: [...(base.fotos || [])], relatorios: [...(base.relatorios || [])], visitas: [...(base.visitas || [])] };
   fila.forEach(f => {
     if (f.acao === 'salvarPropriedade') { // desde a 0.9.0 o envio se soma aos shapefiles da fazenda (antes substituía)
@@ -233,6 +240,7 @@ function visao() {
       v.talhoes = v.talhoes.filter(fica).concat(r.talhoes.map(x => ({ ...x, fazenda_id: r.fazenda_id, produtor_id: r.produtor_id, arquivo_id: r.id, _pend: true })));
       return;
     }
+    if (f.acao === 'salvarCulturas') { v.culturas = juntarCulturas(v.culturas, culturasDe(regDe(f))); return; }
     if (f.acao === 'apagarProdutor') { semProdutor(v, regDe(f).id); return; }
     if (f.acao === 'apagarTalhao') { const id = regDe(f).id; v.talhoes = v.talhoes.filter(x => x.id !== id); return; }
     if (f.acao === 'apagarVisita') { const id = regDe(f).id; v.visitas = v.visitas.filter(x => x.id !== id); return; }
@@ -458,6 +466,7 @@ async function sincronizarUmPorUm() {
 function mesclar(item, res) {
   const id = regDe(item)?.id;
   if (item.acao === 'apagarProdutor') { semProdutor(base, id); return true; }
+  if (item.acao === 'salvarCulturas') { if (!res.culturas) return false; base.culturas = juntarCulturas(base.culturas, res.culturas); return true; }
   if (item.acao === 'apagarTalhao') { base.talhoes = base.talhoes.filter(x => x.id !== id); return true; }
   if (item.acao === 'apagarVisita') { base.visitas = base.visitas.filter(x => x.id !== id); return true; }
   if (item.acao === 'apagarArquivo') { base.arquivos = base.arquivos.filter(x => x.id !== id); base.talhoes = base.talhoes.filter(x => x.arquivo_id !== id); return true; }
@@ -478,7 +487,7 @@ function aplicarTudo(r) {
   const talhoes = (r.talhoes || []).map(x => { novoGeo[x.id] = x.contorno; const { contorno, ...resto } = x; return resto; });
   const novasMinis = {};
   const fotos = (r.fotos || []).map(x => { if (x.miniatura) novasMinis[x.id] = x.miniatura; const { miniatura, ...resto } = x; return resto; });
-  base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [],
+  base = { produtores: r.produtores, fazendas: r.fazendas, perfis: r.perfis, arquivos: r.arquivos || [], talhoes, culturas: r.culturas || [], equipamentos: r.equipamentos || [], calibracoes: r.calibracoes || [],
     observacoes: r.observacoes || [], fotos, relatorios: r.relatorios || [], visitas: r.visitas || [] };
   minis = novasMinis;
   idb.guardar(chaveMini(), minis).catch(() => { });
@@ -909,11 +918,76 @@ function desenharMapa(caixa, talhoes, opcoes = {}) {
   if (opcoes.aoTocar) caixa.querySelector('svg').addEventListener('click', e => { const p = e.target.closest('path[data-t]'); if (p) opcoes.aoTocar(p.dataset.t); });
 }
 
-function itemTalhao(t, sel, apagavel) {
-  const extra = [t.cultura, ha(Number(t.area_ha) || 0)].filter(Boolean).join(' · ');
+function itemTalhao(t, sel, apagavel, cult) {
+  const extra = [cult === undefined && t.cultura, ha(Number(t.area_ha) || 0)].filter(Boolean).join(' · ');
   return `<li data-t="${esc(t.id)}" class="${sel ? 'sel' : ''}" tabindex="0" role="button"><div class="lin"><b>${esc(t.nome)}</b><span class="num">${esc(extra)}</span></div>
+    ${cult !== undefined ? `<button type="button" class="cult${cult ? ' tem' : ''}" data-cultura="${esc(t.id)}" aria-label="Cultura do talhão ${esc(t.nome)}">${esc(cult || '+ Cultura')}</button>` : ''}
     ${apagavel ? `<button type="button" class="link perigo apagar-t" data-apagar-talhao="${esc(t.id)}">Apagar este talhão</button>` : ''}</li>`;
 }
+// ---------- cultura do talhão por safra ----------
+const EPOCAS = [['1', '1ª safra'], ['2', '2ª safra'], ['3', '3ª safra']];
+/** Safra em andamento: vira em julho (de jul/2026 a jun/2027 é 2026/27). */
+const safraDe = ano => ano + '/' + p2((ano + 1) % 100);
+const anoSafra = (d = new Date()) => d.getFullYear() - (d.getMonth() < 6 ? 1 : 0);
+let safraSel = safraDe(anoSafra()), epocaSel = '1';
+const nomeEpoca = e => (EPOCAS.find(x => x[0] === String(e)) || ['', ''])[1];
+const culturaEm = (v, id, safra = safraSel, epoca = epocaSel) => v.culturas.find(c => c.talhao_id === id && c.safra === safra && c.epoca === epoca)?.cultura || '';
+/** Da próxima safra até 5 atrás, mais as que já têm registro. */
+function safrasPara(v, ts) {
+  const ids = new Set(ts.map(t => t.id)), a = anoSafra(), l = new Set([safraSel]);
+  for (let i = 1; i >= -5; i--) l.add(safraDe(a + i));
+  v.culturas.forEach(c => { if (ids.has(c.talhao_id)) l.add(c.safra); });
+  return [...l].sort().reverse();
+}
+/** "Soja 320 ha · Milho 80 ha · sem cultura 40 ha", da maior área para a menor. */
+function resumoCulturas(v, ts) {
+  const soma = new Map();
+  let sem = 0;
+  ts.forEach(t => { const c = culturaEm(v, t.id), a = Number(t.area_ha) || 0; if (c) soma.set(c, (soma.get(c) || 0) + a); else sem += a; });
+  if (!soma.size) return 'Nenhuma cultura marcada nesta safra.';
+  return [...soma].sort((a, b) => b[1] - a[1]).map(([c, a]) => c + ' ' + ha(a)).concat(sem ? ['sem cultura ' + ha(sem)] : []).join(' · ');
+}
+let cultTela = null; // { t, faz, ts }
+function abrirCultura(t, faz, ts) {
+  const v = visao(), atual = culturaEm(v, t.id);
+  cultTela = { t, faz, ts };
+  $('cult-tit').textContent = nomeTalhao(t);
+  $('cult-sub').textContent = 'Safra ' + safraSel + ' · ' + nomeEpoca(epocaSel) + ' · ' + ha(Number(t.area_ha) || 0);
+  const daLista = CULTURAS.includes(atual);
+  $('cult-lista').innerHTML = CULTURAS.map(c => `<label><input type="radio" name="cult" value="${esc(c)}"${c === atual ? ' checked' : ''}><span>${esc(c)}</span></label>`).join('');
+  $('cult-outra').value = daLista ? '' : atual;
+  const vazios = ts.filter(x => x.id !== t.id && !culturaEm(v, x.id)).length;
+  $('cult-todos').checked = false;
+  $('cult-todos-l').hidden = !vazios;
+  $('cult-todos-t').textContent = vazios === 1 ? 'Usar também no outro talhão sem cultura' : 'Usar também nos outros ' + vazios + ' talhões sem cultura';
+  const hist = v.culturas.filter(c => c.talhao_id === t.id && !(c.safra === safraSel && c.epoca === epocaSel)).sort((a, b) => (b.safra + b.epoca).localeCompare(a.safra + a.epoca));
+  $('cult-hist').innerHTML = (hist.length ? '<b>Outras safras</b>' + hist.map(c => `<span>${esc(c.safra)} · ${esc(nomeEpoca(c.epoca))}: ${esc(c.cultura)}</span>`).join('') : '')
+    + (t.cultura ? `<span>No shapefile: ${esc(t.cultura)}</span>` : '');
+  $('cult-tirar').hidden = !atual;
+  $('msg-cult').textContent = '';
+  $('dlg-cult').showModal();
+}
+function gravarCultura(cultura) {
+  const { t, faz, ts } = cultTela, v = visao();
+  const itens = { [t.id]: cultura };
+  if (cultura && $('cult-todos').checked) ts.forEach(x => { if (x.id !== t.id && !culturaEm(v, x.id)) itens[x.id] = cultura; });
+  const id = faz.id + '|' + safraSel + '|' + epocaSel;
+  // vários talhões seguidos da mesma safra vão num envio só
+  const antes = regDe(fila.find(f => f.acao === 'salvarCulturas' && regDe(f).id === id))?.itens || {};
+  $('dlg-cult').close();
+  enfileirar('salvarCulturas', { id, nome: 'culturas da safra ' + safraSel, produtor_id: faz.produtor_id, fazenda_id: faz.id, safra: safraSel, epoca: epocaSel, itens: { ...antes, ...itens } });
+}
+$('cult-outra').addEventListener('input', () => { if ($('cult-outra').value.trim()) document.querySelectorAll('#cult-lista input').forEach(i => { i.checked = false; }); });
+$('cult-lista').addEventListener('change', () => { $('cult-outra').value = ''; });
+$('cult-cancelar').addEventListener('click', () => $('dlg-cult').close());
+$('cult-tirar').addEventListener('click', () => gravarCultura(''));
+$('f-cult').addEventListener('submit', e => {
+  e.preventDefault();
+  const digitada = $('cult-outra').value.trim().slice(0, 40);
+  const c = digitada ? CULTURAS.find(x => x.toLowerCase() === digitada.toLowerCase()) || digitada : document.querySelector('#cult-lista input:checked')?.value;
+  if (!c) { $('msg-cult').textContent = 'Escolha a cultura ou escreva em "Outra".'; return; }
+  gravarCultura(c);
+});
 const ordemNome = (a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR', { numeric: true });
 
 function desenharPropriedade(p, v) {
@@ -937,7 +1011,7 @@ function desenharPropriedade(p, v) {
   }
   const total = ts.reduce((s, x) => s + (Number(x.area_ha) || 0), 0);
   const nDe = a => ts.filter(x => x.arquivo_id === a.id).length || Number(a.n_talhoes) || 0;
-  $('prop-conteudo').innerHTML = `<div class="perfil-cab"><h2>${esc(f.nome)}</h2><span class="cont">${pill(arqs.some(a => a._pend) || ts.some(x => x._pend))}</span></div>
+  $('prop-conteudo').innerHTML = `<div class="perfil-cab"><h2>${esc(f.nome)}</h2><span class="cont">${pill(arqs.some(a => a._pend) || ts.some(x => x._pend) || v.culturas.some(c => c._pend && c.fazenda_id === f.id))}</span></div>
     <div class="mapa" id="prop-mapa"></div>
     <button type="button" class="btn-s onde" id="prop-onde">Onde estou?</button>
     <p class="resumo"><b>${ts.length} ${ts.length === 1 ? 'talhão' : 'talhões'} · ${ha(total)}</b></p>
@@ -946,8 +1020,13 @@ function desenharPropriedade(p, v) {
       <small>${esc([nDe(a) + (nDe(a) === 1 ? ' talhão' : ' talhões'), a.area_total_ha !== '' && a.area_total_ha !== undefined ? ha(Number(a.area_total_ha) || 0) : '', a.enviado_em ? dataBR(a.enviado_em) : ''].filter(Boolean).join(' · '))}${a.drive_url_zip ? ` · <a href="${esc(a.drive_url_zip)}" target="_blank" rel="noopener">no Drive</a>` : ''}</small>
       <button type="button" class="link perigo" data-apagar-arq="${esc(a.id)}">Apagar este shapefile</button></li>`).join('')}</ul>` : ''}
     <div class="cab-lista"><h2>Talhões</h2><span class="cont">${ts.length}</span></div>
-    <ul class="lista talhoes" id="prop-lista">${ts.map(x => itemTalhao(x, x.id === talhaoSel, true)).join('')}</ul>
-    <p class="nota">Toque num talhão (na lista ou no mapa) para destacar e, se quiser, apagar só ele.</p>`;
+    <div class="safra"><label for="safra-ano">Safra</label><select id="safra-ano">${safrasPara(v, ts).map(s => `<option${s === safraSel ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+    <div class="seg epocas" id="safra-epoca" role="group" aria-label="Época da safra">${EPOCAS.map(([k, n]) => `<button type="button" data-epoca="${k}" aria-pressed="${k === epocaSel}">${n}</button>`).join('')}</div>
+    <p class="safra-res">${esc(resumoCulturas(v, ts))}</p>
+    <ul class="lista talhoes" id="prop-lista">${ts.map(x => itemTalhao(x, x.id === talhaoSel, true, culturaEm(v, x.id))).join('')}</ul>
+    <p class="nota">Escolha a safra e toque em <b>+ Cultura</b> para marcar o que está plantado. Toque num talhão (na lista ou no mapa) para destacar e, se quiser, apagar só ele.</p>`;
+  $('safra-ano').onchange = e => { safraSel = e.target.value; desenharProdutor(); };
+  $('safra-epoca').onclick = e => { const b = e.target.closest('[data-epoca]'); if (b) { epocaSel = b.dataset.epoca; desenharProdutor(); } };
   if ($('prop-arqs')) $('prop-arqs').onclick = e => { const b = e.target.closest('[data-apagar-arq]'); if (b) apagarShapefile(arqs.find(a => a.id === b.dataset.apagarArq)); };
   const redesenharMapa = () => desenharMapa($('prop-mapa'), ts, { selecionado: talhaoSel, aoTocar: selecionar, ponto: pontoEu });
   $('prop-onde').onclick = ondeEstou;
@@ -961,6 +1040,8 @@ function desenharPropriedade(p, v) {
   $('prop-lista').onclick = e => {
     const ap = e.target.closest('[data-apagar-talhao]');
     if (ap) { apagarTalhao(ts.find(x => x.id === ap.dataset.apagarTalhao)); return; }
+    const cu = e.target.closest('[data-cultura]');
+    if (cu) { abrirCultura(ts.find(x => x.id === cu.dataset.cultura), f, ts); return; }
     const li = e.target.closest('li[data-t]'); if (li) { selecionar(li.dataset.t); $('prop-mapa').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
 }
 /** Tira um talhão só. Se ele ainda espera sinal dentro de um shapefile novo, sai desse envio. */
@@ -1291,7 +1372,7 @@ const posicaoRapida = () => new Promise(ok => {
     () => { clearTimeout(t); ok({}); }, { enableHighAccuracy: true, maximumAge: 120000, timeout: 6000 });
 });
 const miniaturas = fotos => fotos.length ? `<div class="minis">${fotos.map(f => `<button type="button" class="mini-foto" data-foto="${esc(f.id)}" aria-label="Ver foto">${miniDe(f) ? `<img src="${esc(miniDe(f))}" alt="" loading="lazy">` : '<span>foto</span>'}</button>`).join('')}</div>` : '';
-let fotoVendo = '';
+let fotoVendo = '', fotoCheia = null; // fotoCheia: { id, b64 } da foto aberta, em tamanho grande
 /** Aba Galeria: as fotos do botão da câmera, da mais nova para a mais antiga, separadas por dia. */
 function desenharGaleria(p, v) {
   const fotos = v.fotos.filter(f => f.ref_tipo === 'produtor' && f.ref_id === p.id).sort((a, b) => new Date(b.tirada_em) - new Date(a.tirada_em));
@@ -1307,9 +1388,10 @@ function desenharGaleria(p, v) {
 async function verFoto(id) {
   const f = visao().fotos.find(x => x.id === id);
   if (!f) return;
-  fotoVendo = id;
+  fotoVendo = id; fotoCheia = null; fotoMsg('');
   const cheia = await idb.pegar('foto_' + f.id).catch(() => null);
   if (fotoVendo !== id) return;
+  if (cheia) fotoCheia = { id, b64: cheia };
   $('foto-img').src = cheia ? 'data:image/jpeg;base64,' + cheia : miniDe(f);
   $('foto-leg').textContent = [dataBR(f.tirada_em) + ' ' + horaBR(f.tirada_em), f.lat !== '' && f.lat !== undefined ? fmtCoord({ lat: Number(f.lat), lng: Number(f.lng) }) : '', f._pend ? 'aguarda sinal para subir ao Drive' : ''].filter(Boolean).join(' · ');
   $('foto-drive').hidden = !f.drive_url;
@@ -1321,11 +1403,45 @@ async function verFoto(id) {
     const b = (await chamar('baixarFotos', { ids: [id] })).fotos?.[0]?.foto_base64;
     if (!b) return;
     idb.guardar('foto_' + id, b).catch(() => { });
-    if (fotoVendo === id && $('dlg-foto').open) $('foto-img').src = 'data:image/jpeg;base64,' + b;
+    if (fotoVendo === id && $('dlg-foto').open) { fotoCheia = { id, b64: b }; $('foto-img').src = 'data:image/jpeg;base64,' + b; }
   } catch (e) { console.warn(e); } // fica a miniatura
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-foto]'); if (b) verFoto(b.dataset.foto); });
 $('foto-fechar').addEventListener('click', () => $('dlg-foto').close());
+function fotoMsg(txt, bom) { $('msg-foto').textContent = txt; $('msg-foto').classList.toggle('ok', !!bom); }
+/** Salva a foto aberta no aparelho. No iPhone abre o menu do sistema ("Salvar Imagem" vai para Fotos); nos outros, baixa o arquivo. */
+$('foto-salvar').addEventListener('click', async () => {
+  const v = visao(), f = v.fotos.find(x => x.id === fotoVendo);
+  if (!f) return;
+  if (fotoCheia?.id !== f.id) {
+    if (semSinal() || !f.drive_url) { fotoMsg('Esta foto foi tirada em outro aparelho. Conecte à internet para salvar.'); return; }
+    const id = f.id;
+    fotoMsg('Baixando a foto…', true); $('foto-salvar').disabled = true;
+    try {
+      const b = (await chamar('baixarFotos', { ids: [id] })).fotos?.[0]?.foto_base64;
+      if (!b) throw new Error('foto não encontrada no Drive');
+      idb.guardar('foto_' + id, b).catch(() => { });
+      if (fotoVendo !== id) return;
+      fotoCheia = { id, b64: b };
+    } catch (e) { if (fotoVendo === id) fotoMsg('Não consegui baixar a foto: ' + e.message); return; }
+    finally { $('foto-salvar').disabled = false; }
+  }
+  const q = new Date(f.tirada_em), dono = v.produtores.find(p => p.id === f.produtor_id)?.nome || '';
+  const quando = isNaN(q) ? '' : q.getFullYear() + '-' + p2(q.getMonth() + 1) + '-' + p2(q.getDate()) + ' ' + horaBR(q);
+  const nome = ['Foto', dono, quando].filter(Boolean).join(' ').replace(/[\\/:*?"<>|]/g, '-') + '.jpg';
+  const arq = new File([Uint8Array.from(atob(fotoCheia.b64), c => c.charCodeAt(0))], nome, { type: 'image/jpeg' });
+  const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (iphone && navigator.canShare?.({ files: [arq] })) {
+    try { await navigator.share({ files: [arq] }); fotoMsg(''); }
+    catch (e) { if (e.name !== 'AbortError') fotoMsg('Toque de novo em Salvar no aparelho.', true); }
+    return;
+  }
+  const url = URL.createObjectURL(arq), a = document.createElement('a');
+  a.href = url; a.download = nome;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  fotoMsg('Foto salva nos downloads do aparelho.', true);
+});
 
 // ---------- foto avulsa: botão da câmera na ficha ----------
 // Tira a foto, espera o GPS, escreve data, hora e coordenadas na imagem e manda para o Drive (Clientes / produtor / Fotos).
@@ -1749,7 +1865,6 @@ const COR_PDF = { navy: '#020b26', azul: '#16357a', verde: '#8fdd3c', verdeEsc: 
   fora: '#b42318', foraFundo: '#fdecea', ok: '#23753a', okFundo: '#e4f4e6', laranja: '#c96a12' };
 const PARTES_REL = [['plano', 'Plano da visita', 'objetivo e checklist'], ['mapa', 'Mapa', 'talhões e pontos da visita'], ['calibracoes', 'Calibrações', 'medições e resultado'],
   ['observacoes', 'Observações', 'texto e local'], ['fotos', 'Fotos', 'da visita, calibrações e observações']];
-const p2 = n => String(n).padStart(2, '0');
 const diaLocal = d => { const x = new Date(d); return isNaN(x) ? '' : x.getFullYear() + '-' + p2(x.getMonth() + 1) + '-' + p2(x.getDate()); };
 const diaBR = s => s ? s.split('-').reverse().join('/') : '';
 const diaDe = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) ? String(s) : diaLocal(s); // "2026-12-12" ou data completa

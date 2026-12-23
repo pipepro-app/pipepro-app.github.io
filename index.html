@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
 <script>try{if(localStorage.getItem("pp_tema")==="claro")document.documentElement.dataset.tema="claro"}catch(e){}</script>
-<link rel="stylesheet" href="styles.css?v=0.20.0">
+<link rel="stylesheet" href="styles.css?v=0.21.0">
 </head>
 <body>
 
@@ -507,10 +507,31 @@
 <!-- Foto ampliada -->
 <dialog id="dlg-foto" class="dlg-foto" aria-label="Foto">
  <figure><img id="foto-img" alt="Foto"><figcaption id="foto-leg"></figcaption></figure>
+ <p class="msg" id="msg-foto" role="status"></p>
+ <button type="button" class="btn-g" id="foto-salvar">Salvar no aparelho</button>
  <div class="acoes">
   <a id="foto-drive" class="btn-s" target="_blank" rel="noopener">Abrir no Drive</a>
-  <button type="button" class="btn-g" id="foto-fechar">Fechar</button>
+  <button type="button" class="btn-s" id="foto-fechar">Fechar</button>
  </div>
+</dialog>
+
+<!-- Cultura do talhão na safra -->
+<dialog id="dlg-cult" aria-labelledby="cult-tit">
+ <form id="f-cult" class="form-dlg ficha" novalidate>
+  <h2 id="cult-tit"></h2>
+  <p class="calv-sub" id="cult-sub"></p>
+  <div class="chips" id="cult-lista" role="radiogroup" aria-label="Cultura"></div>
+  <label for="cult-outra">Outra</label>
+  <input id="cult-outra" maxlength="40" autocomplete="off" placeholder="Ex.: Girassol">
+  <label class="cult-todos" id="cult-todos-l"><input type="checkbox" id="cult-todos"><span id="cult-todos-t"></span></label>
+  <div class="cult-hist" id="cult-hist"></div>
+  <p class="msg" id="msg-cult" role="alert"></p>
+  <div class="acoes">
+   <button type="button" class="btn-s" id="cult-cancelar">Cancelar</button>
+   <button type="submit" class="btn-g">Salvar</button>
+  </div>
+  <button type="button" class="link perigo" id="cult-tirar" hidden>Tirar a cultura desta safra</button>
+ </form>
 </dialog>
 
 <!-- Máquina -->
@@ -557,8 +578,8 @@
  </form>
 </dialog>
 
-<script src="shp.js?v=0.20.0"></script>
-<script src="pdf.js?v=0.20.0"></script>
-<script src="app.js?v=0.20.0"></script>
+<script src="shp.js?v=0.21.0"></script>
+<script src="pdf.js?v=0.21.0"></script>
+<script src="app.js?v=0.21.0"></script>
 </body>
 </html>
